@@ -10703,6 +10703,7 @@ const PPE_SEED_ITEMS = [
     { name:'안전화(베이직)', cert:'19-AV4CR-0211', cycle:{n:15,unit:'day'}, prices:[{from:'2026-10',price:28000}] },
     { name:'안전화(콜핑)', cert:'22-AV4CR-0132', cycle:{n:6,unit:'month'}, prices:[{from:'2026-10',price:40000}] },
     { name:'안전화(트렉스타)', cert:'20-AV4CR-0332', cycle:{n:6,unit:'month'}, prices:[{from:'2026-10',price:43000}] } ] },
+  { id:'i_dust', order:110, name:'방진복', unit:'벌', perUnit:1, method:'request', kinds:[{ name:'방진복', cert:'', prices:[] }] },
 ];
 // [공정, 월 일괄 여부] — 관리직·보안실은 지급 단위에서 제외(관리직 개인 지급은 요청 시 지급의 '개인'으로 입력)
 const PPE_SEED_UNITS = [
@@ -10730,16 +10731,17 @@ async function ppeSeedDefaults(){
     const { id, ...doc } = it;
     await DataStore.update(PATHS.ppeItems, id, doc);
   }
-  await DataStore.update(PATHS.ppeConfig, 'main', { units, std, v:4 });
+  await DataStore.update(PATHS.ppeConfig, 'main', { units, std, v:5 });
 }
 // 이전 버전으로 이미 불러온 데이터 보정(한 번만)
 //  v3: 집진기 요청 시 공정화, 예정 상태 기록은 모두 집계 대상으로
+//  v5: 방진복 품목 추가(요청 시 지급)
 //  v4: 집진기 추가 판정 시작월(2027-01), 귀마개 박스(200개)·개당 단가, 안전화 지급 주기(베이직 15일 / 그 외 6개월)
 let PPE_MIGRATING = false;
 async function ppeMigrate(){
   if(PPE_MIGRATING) return;
   const cfg = ppeCfg();
-  if(!cfg.units.length || cfg.v>=4) return;
+  if(!cfg.units.length || cfg.v>=5) return;
   PPE_MIGRATING = true;
   try{
     let units = cfg.units.slice();
@@ -10761,7 +10763,8 @@ async function ppeMigrate(){
       const kinds = ppeKinds(shoes).map(k=> k.cycle ? k : { ...k, cycle: /베이직/.test(k.name) ? { n:15, unit:'day' } : { n:6, unit:'month' } });
       await DataStore.update(PATHS.ppeItems, shoes.id, { kinds });
     }
-    await DataStore.update(PATHS.ppeConfig, 'main', { units, v:4 });
+    if(!ppeItems().some(i=>i.id==='i_dust')){ const { id, ...doc } = PPE_SEED_ITEMS.find(i=>i.id==='i_dust'); await DataStore.update(PATHS.ppeItems, id, doc); }
+    await DataStore.update(PATHS.ppeConfig, 'main', { units, v:5 });
   } finally { PPE_MIGRATING = false; }
 }
 
@@ -11200,7 +11203,7 @@ function renderPpe(force){
     });
     return;
   }
-  if(ppeMaster && ppeCfg().units.length && ppeCfg().v<4) ppeMigrate();
+  if(ppeMaster && ppeCfg().units.length && ppeCfg().v<5) ppeMigrate();
   if(PPEState.tab==='지급') renderPpeIssue(body);
   else if(PPEState.tab==='예산') renderPpeBudget(body);
   else if(PPEState.tab==='지급기준') renderPpeStandard(body);
