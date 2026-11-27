@@ -1154,6 +1154,8 @@ const TRANSLATIONS = {
   // 다른 관리자 전용 화면들과 동일하게 다국어 번역 없이 한국어로만 작성함
   nav_s5s:{ko:'3정5S',en:'3Jeong 5S',th:'3Jeong 5S',id:'3Jeong 5S',mn:'3Jeong 5S'},
   nav_s5s_sub:{ko:'3정 정리·정돈 활동 관리',en:'3Jeong 5S activity management',th:'การจัดการกิจกรรม 3Jeong 5S',id:'Manajemen kegiatan 3Jeong 5S',mn:'3Жон 5S ажлын менежмент'},
+  nav_trash:{ko:'휴지통'},
+  nav_trash_sub:{ko:'삭제한 작업허가·위험성평가·사고접수·3정5S (마스터 전용, 30일 후 영구삭제)'},
   nav_ppe:{ko:'보호구 지급'},
   nav_ppe_sub:{ko:'월별 지급 실적 · 예산 · 지급기준 · 지급대장 (마스터·안전환경부)'},
   bug_th_title:{ko:'제목',en:'Title',th:'หัวข้อ',id:'Judul',mn:'Гарчиг'},
@@ -1367,6 +1369,9 @@ const TRANSLATIONS = {
   equip_ladder:{ko:'사다리·고소작업대',en:'Ladder/Aerial Work Platform',th:'บันได/แท่นทำงานบนที่สูง',id:'Tangga/Platform Kerja Tinggi',mn:'Шат/Өндөрт ажиллах тавцан'},
   'equip_electrical':{ko:'전기설비(배전반 등)',en:'Electrical Equipment (Switchboard, etc.)',th:'อุปกรณ์ไฟฟ้า (ตู้ไฟ ฯลฯ)',id:'Peralatan Listrik (Panel, dll.)',mn:'Цахилгааны тоноглол (Тараах самбар г.м)'},
   'equip_rotating':{ko:'회전체(롤러·기어 등)',en:'Rotating Equipment (Roller, Gear, etc.)',th:'อุปกรณ์หมุน (ลูกกลิ้ง เกียร์ ฯลฯ)',id:'Peralatan Berputar (Roller, Gear, dll.)',mn:'Эргэдэг эд анги (Гөлгөр, Хайрцаг г.м)'},
+  equip_height:{ko:'고소작업(비계·지붕 등)',en:'Work at Height (scaffold/roof)',th:'งานบนที่สูง (นั่งร้าน/หลังคา)',id:'Kerja di Ketinggian (perancah/atap)',mn:'Өндөрт ажиллах (шат/дээвэр)'},
+  equip_confined:{ko:'밀폐공간 작업',en:'Confined Space Work',th:'งานในที่อับอากาศ',id:'Kerja di Ruang Terbatas',mn:'Битүү орон зайд ажиллах'},
+  equip_heavy:{ko:'중량물 취급·운반',en:'Heavy Load Handling',th:'การยกเคลื่อนย้ายของหนัก',id:'Penanganan Beban Berat',mn:'Хүнд ачаа зөөвөрлөх'},
   equip_other:{ko:'기타(직접입력)',en:'Other (specify)',th:'อื่นๆ (ระบุ)',id:'Lainnya (isi)',mn:'Бусад (бичих)'},
   placeholder_equip_other:{ko:'기타 사용설비를 직접 입력하세요',en:'Enter other equipment used',th:'ระบุอุปกรณ์อื่นๆ ที่ใช้',id:'Masukkan peralatan lain yang digunakan',mn:'Бусад ашигласан тоног төхөөрөмжийг бичнэ үү'},
   lbl_hazard_measures:{ko:'위험요인 및 안전조치사항',en:'Hazards and Safety Measures',th:'อันตรายและมาตรการความปลอดภัย',id:'Bahaya dan Tindakan Keselamatan',mn:'Эрсдэл ба аюулгүй ажиллагааны арга хэмжээ'},
@@ -1709,6 +1714,7 @@ const VIEW_PATHS = {
   stats: [PATHS.statsWorkforce, PATHS.statsHolidayWork, PATHS.incidents],
   s5s: [PATHS.s5sProduction, PATHS.s5sQuality, PATHS.s5sManagement, PATHS.s5sSafety, PATHS.s5sCommon, PATHS.s5sMonthlyTarget],
   ppe: [PATHS.ppeItems, PATHS.ppeIssues, PATHS.ppeConfig],
+  trash: [], // 휴지통은 DataStore를 쓰지 않고(전체 구독·백업 대상 제외) 메뉴를 열 때만 직접 구독
 };
 const subscribedPaths = new Set();
 /* ============================================================
@@ -1836,10 +1842,26 @@ function ensurePathsSubscribed(paths){
 }
 
 /* 위험요인(사용설비) 체크리스트 옵션 — 마지막은 항상 기타(직접입력) */
-const EQUIPMENT_OPTIONS = ['크레인·호이스트','지게차','컨베이어','프레스','용접기','사다리·고소작업대','전기설비(배전반 등)','회전체(롤러·기어 등)'];
+const EQUIPMENT_OPTIONS = ['크레인·호이스트','지게차','컨베이어','프레스','용접기','사다리·고소작업대','전기설비(배전반 등)','회전체(롤러·기어 등)','고소작업(비계·지붕 등)','밀폐공간 작업','중량물 취급·운반'];
+// 위험요인을 체크하면 조치사항 칸에 생기는 줄의 작성 예시 (회색 안내용, 실제 입력값이 아님)
+const EQUIP_MEASURE_HINT = {
+  '크레인·호이스트':'인양 반경 출입통제, 신호수 배치, 와이어로프·훅 점검',
+  '지게차':'유도자 배치, 보행자 통로 분리, 제한속도 준수',
+  '컨베이어':'전원 차단(LOTO) 후 작업, 방호덮개 설치',
+  '프레스':'전원 차단(LOTO), 안전블록 설치',
+  '용접기':'차광·보호구 착용, 접지 확인, 주변 가연물 제거',
+  '사다리·고소작업대':'안전대 착용, 사다리 고정·아웃트리거 설치, 하부 출입통제',
+  '전기설비(배전반 등)':'전원 차단·잠금(LOTO), 절연장갑 착용, 검전 후 작업',
+  '회전체(롤러·기어 등)':'완전 정지 확인 후 작업, 방호덮개, 장갑·헐렁한 옷 금지',
+  '고소작업(비계·지붕 등)':'안전대 착용, 추락방호망·안전난간, 하부 출입통제',
+  '밀폐공간 작업':'산소·유해가스 농도 측정, 환기, 감시인 배치',
+  '중량물 취급·운반':'인양장비 사용, 2인 1조, 낙하 위험구역 출입통제',
+  '기타':'해당 설비의 위험과 안전조치'
+};
 const EQUIP_LABEL_KEYS = {
   '크레인·호이스트':'equip_crane','지게차':'equip_forklift','컨베이어':'equip_conveyor','프레스':'equip_press',
-  '용접기':'equip_welder','사다리·고소작업대':'equip_ladder','전기설비(배전반 등)':'equip_electrical','회전체(롤러·기어 등)':'equip_rotating'
+  '용접기':'equip_welder','사다리·고소작업대':'equip_ladder','전기설비(배전반 등)':'equip_electrical','회전체(롤러·기어 등)':'equip_rotating',
+  '고소작업(비계·지붕 등)':'equip_height','밀폐공간 작업':'equip_confined','중량물 취급·운반':'equip_heavy'
 };
 function equipLabel(opt){ return t(EQUIP_LABEL_KEYS[opt] || opt); }
 const CONTRACTOR_TYPE_KEYS = {
@@ -1926,7 +1948,8 @@ const NAV_ITEMS = [
   {id:'bugs', labelKey:'nav_bugs', icon:'bug', subKey:'nav_bugs_sub'},
   {id:'stats', labelKey:'nav_stats', icon:'bar-chart', subKey:'nav_stats_sub'},
   {id:'s5s', labelKey:'nav_s5s', icon:'grid', subKey:'nav_s5s_sub'},
-  {id:'ppe', labelKey:'nav_ppe', icon:'hard-hat', subKey:'nav_ppe_sub'} // 마스터 전용(아래 renderNav·switchView에서 걸러냄)
+  {id:'ppe', labelKey:'nav_ppe', icon:'hard-hat', subKey:'nav_ppe_sub'}, // 마스터 전용(아래 renderNav·switchView에서 걸러냄)
+  {id:'trash', labelKey:'nav_trash', icon:'trash', subKey:'nav_trash_sub'} // 마스터 전용 휴지통
 ];
 
 const ICONS = {
@@ -1941,6 +1964,7 @@ const ICONS = {
   'users':'<circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><circle cx="17" cy="8" r="2.6" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M15.5 14.2c2.6.3 4.7 2.5 4.9 5.3" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
   'lightbulb':'<path d="M9 18h6M10 21h4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M12 3a6.5 6.5 0 0 0-3.8 11.8c.5.4.8 1 .8 1.7v.5h6v-.5c0-.7.3-1.3.8-1.7A6.5 6.5 0 0 0 12 3z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/>',
   'bug':'<rect x="7" y="8" width="10" height="10" rx="4" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 8V5M9 5.5l1.5 1.5M15 5.5 13.5 7M4 12h3M17 12h3M5 17l2.5-1.8M19 17l-2.5-1.8M5 8l2.2 1.6M19 8l-2.2 1.6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
+  'trash':'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   'bar-chart':'<path d="M4 20V10M12 20V4M20 20v-7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 20h20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
 };
 function icon(name, size=18){ return `<svg viewBox="0 0 24 24" width="${size}" height="${size}">${ICONS[name]||''}</svg>`; }
@@ -1951,8 +1975,8 @@ function icon(name, size=18){ return `<svg viewBox="0 0 24 24" width="${size}" h
 function renderNav(){
   const nav = document.getElementById('navList');
   const items = State.mode==='partner' ? NAV_ITEMS.filter(i=>i.id==='permits')
-    : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && (i.id!=='ppe' || isSafetyDept()))
-    : State.mode==='user' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='ppe')
+    : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='trash' && (i.id!=='ppe' || isSafetyDept()))
+    : State.mode==='user' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='ppe' && i.id!=='trash')
     : NAV_ITEMS; // "통계"는 대시보드 탭만 전체공개, 월별 인원수 입력은 전체관리자 전용(탭에서 갈림) / "3정5S"는 전체관리자·부서관리자 전용
   nav.innerHTML = items.map(item=>{
     const count = navBadgeCount(item.id);
@@ -2015,6 +2039,7 @@ function switchView(id){
   if(State.mode==='user' && id==='contractors') id = 'dashboard';
   if(id==='stats' && State.mode==='partner') id = 'permits'; // 외주업체 계정은 통계 접근 불가(작업허가만)
   if(id==='ppe' && !canPpe()) id = (State.mode==='partner' ? 'permits' : 'dashboard'); // 보호구 지급은 마스터·안전환경부 계정만
+  if(id==='trash' && State.mode!=='admin') id = (State.mode==='partner' ? 'permits' : 'dashboard'); // 휴지통은 마스터 전용
   if(id==='s5s' && State.mode==='partner') id = 'permits'; // 3정5S는 외주업체 계정은 접근 불가, 일반사용자는 열람만 가능
   State.view = id;
   const pathsForView = (id==='dashboard' && State.mode!=='admin')
@@ -2044,7 +2069,8 @@ function renderCurrentView(){
     bugs: renderBugs,
     stats: renderStats,
     s5s: renderS5S,
-    ppe: renderPpe
+    ppe: renderPpe,
+    trash: renderTrash
   }[State.view]||function(){})();
 }
 
@@ -2064,7 +2090,137 @@ document.getElementById('views').innerHTML = `
   <section class="view" id="view-stats" hidden></section>
   <section class="view" id="view-s5s" hidden></section>
   <section class="view" id="view-ppe" hidden></section>
+  <section class="view" id="view-trash" hidden></section>
 `;
+
+/* ============================================================
+   휴지통 (마스터 전용) — 작업허가·위험성평가·사고접수·3정5S
+   · 삭제 = 원본을 trash/ 로 복사(저장 확인) → 그 다음에만 원본 삭제. 복사에 실패하면 원본은 그대로 둔다.
+   · 마스터만 읽기/복원/영구삭제. 마스터가 접속할 때 30일 지난 건만 영구삭제(서버 시각 기준, 이상 항목은 건드리지 않음).
+   · DataStore/PATHS에 넣지 않아 전체 구독·백업·사용량 계산에 섞이지 않는다.
+============================================================= */
+const TRASH_PATH = 'trash';
+const TRASH_DAYS = 30;
+const TRASH_DAY_MS = 86400000;
+const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', incidents:'사고접수', s5s:'3정5S' };
+const TrashState = { items:null, filter:'전체', listening:false };
+function trashSummary(kind, d){
+  d = d || {};
+  const cut = (x,n)=> { x = String(x==null?'':x).replace(/\s+/g,' ').trim(); return x.length>n ? x.slice(0,n)+'…' : x; };
+  if(kind==='permits') return cut([d.company, d.workContent].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
+  if(kind==='risks') return cut([d.process, (typeof cleanHazardTextForExport==='function' ? cleanHazardTextForExport(d.hazard||'') : (d.hazard||''))].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
+  if(kind==='incidents') return cut([String(d.datetime||'').replace('T',' ').slice(0,16), d.process, d.description].filter(Boolean).join(' · '),70) + (d.injuredPerson?` / 사고자 ${d.injuredPerson}`:'');
+  if(kind==='s5s') return cut([d.location, d.problem].filter(Boolean).join(' · '),60);
+  return '';
+}
+// 반환: true=휴지통으로 옮기고 원본 삭제까지 완료, false=삭제하지 않음(원본 그대로)
+async function trashMove(kind, path, id, extraLabel){
+  // 휴지통은 마스터가 실수로 지운 것을 되살리기 위한 마스터 전용 기능 — 다른 계정의 삭제는 기존처럼 바로 삭제
+  if(State.mode!=='admin'){ try{ await DataStore.remove(path, id); return true; }catch(err){ return false; } }
+  const orig = (DataStore.get(path)||{})[id];
+  if(!orig || !id){ toast('삭제할 항목을 찾지 못했습니다. 삭제하지 않았습니다'); return false; }
+  if(!db){ await DataStore.remove(path, id); return true; } // 로컬(데모) 모드는 기존 방식
+  try{
+    const off = (await db.ref('.info/serverTimeOffset').once('value')).val();
+    const now = Date.now() + (typeof off==='number' ? off : 0);
+    const key = 't_' + now + '_' + Math.floor(Math.random()*1000000);
+    const entry = {
+      kind, path, origId:id,
+      kindLabel: TRASH_KIND_LABEL[kind] + (extraLabel?` (${extraLabel})`:''),
+      summary: trashSummary(kind, orig),
+      deletedAt: now, expiresAt: now + TRASH_DAYS*TRASH_DAY_MS,
+      deletedBy: State.mode==='admin' ? '마스터' : (State.dept||'사용자'),
+      data: JSON.parse(JSON.stringify(orig)),
+    };
+    await db.ref(TRASH_PATH+'/'+key).set(entry);
+    const back = await db.ref(TRASH_PATH+'/'+key+'/origId').once('value');
+    if(back.val()!==id) throw new Error('휴지통 기록 확인 실패');
+  }catch(err){
+    console.error('[휴지통 이동 실패]', err);
+    toast('휴지통으로 옮기지 못해 삭제하지 않았습니다 ('+(err.code||err.message||'오류')+')');
+    return false;
+  }
+  try{ await DataStore.remove(path, id); }
+  catch(err){ return false; } // DataStore가 실패 안내를 이미 띄움 (원본이 남아 있으면 휴지통 기록만 중복)
+  return true;
+}
+// 마스터 접속 시: 30일 지난 건만 영구삭제 (서버 시각을 확인하지 못하면 아무것도 지우지 않음)
+let TRASH_PURGING = false;
+async function trashPurgeExpired(){
+  if(!db || State.mode!=='admin' || TRASH_PURGING) return;
+  TRASH_PURGING = true;
+  try{
+    const off = (await db.ref('.info/serverTimeOffset').once('value')).val();
+    if(typeof off!=='number') return;
+    const now = Date.now() + off;
+    const snap = await db.ref(TRASH_PATH).orderByChild('expiresAt').endAt(now).limitToFirst(100).once('value');
+    const items = snap.val() || {};
+    for(const [k, e] of Object.entries(items)){
+      if(!/^t_/.test(k) || !e) continue;
+      if(typeof e.expiresAt!=='number' || typeof e.deletedAt!=='number') continue;
+      if(e.expiresAt > now) continue;
+      if(e.expiresAt - e.deletedAt < (TRASH_DAYS-1)*TRASH_DAY_MS) continue; // 보관기간이 비정상이면 건드리지 않음
+      await db.ref(TRASH_PATH+'/'+k).remove();
+    }
+  }catch(err){ console.warn('[휴지통 정리 건너뜀]', err); }
+  finally{ TRASH_PURGING = false; }
+}
+function trashListen(){
+  if(TrashState.listening || !db) return;
+  TrashState.listening = true;
+  db.ref(TRASH_PATH).on('value', snap=>{
+    TrashState.items = snap.val() || {};
+    if(State.view==='trash') renderTrash();
+  }, err=>{ TrashState.listening = false; toast('휴지통을 불러오지 못했습니다 ('+(err.code||err.message||'오류')+')'); });
+}
+function renderTrash(){
+  const el = document.getElementById('view-trash'); if(!el) return;
+  if(State.mode!=='admin'){ el.innerHTML = '<div class="card" style="padding:24px;">🔒 마스터 전용 메뉴입니다.</div>'; return; }
+  if(!db){ el.innerHTML = '<div class="card" style="padding:24px;">휴지통은 서버(Firebase)에 연결된 상태에서만 사용할 수 있습니다.</div>'; return; }
+  trashListen();
+  if(TrashState.items===null){ el.innerHTML = '<div class="card" style="padding:24px;">불러오는 중…</div>'; return; }
+  const nowMs = Date.now();
+  const all = Object.entries(TrashState.items).filter(([k,e])=> e && typeof e==='object').map(([k,e])=>({key:k, ...e}))
+    .sort((a,b)=> (b.deletedAt||0)-(a.deletedAt||0));
+  const kinds = ['전체', ...Object.values(TRASH_KIND_LABEL)];
+  const f = TrashState.filter;
+  const list = all.filter(e=> f==='전체' || String(e.kindLabel||'').startsWith(f));
+  const fmt = ms => { const d = new Date(ms); return isNaN(d) ? '-' : `${d.getFullYear()}.${String(d.getMonth()+1).padStart(2,'0')}.${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+  el.innerHTML = `
+    <div class="card" style="padding:16px;">
+      <p class="hint" style="margin:0 0 10px;">삭제한 작업허가·위험성평가·사고접수·3정5S가 ${TRASH_DAYS}일간 보관됩니다. ${TRASH_DAYS}일이 지난 건은 마스터가 접속할 때 영구삭제됩니다. 이 메뉴는 마스터만 볼 수 있습니다.</p>
+      <div class="tabs" id="trashTabs" style="margin-bottom:10px;">${kinds.map(k=>`<button class="tab ${f===k?'active':''}" data-tk="${k}">${k}${k==='전체' ? ` (${all.length})` : ''}</button>`).join('')}</div>
+      ${list.length ? `<div class="table-wrap"><table class="tbl"><thead><tr><th>삭제일시</th><th>종류</th><th>내용</th><th>삭제자</th><th class="tight">남은 기간</th><th class="tight">관리</th></tr></thead><tbody>
+        ${list.map(e=>{
+          const left = Math.max(0, Math.ceil(((e.expiresAt||0) - nowMs)/TRASH_DAY_MS));
+          return `<tr><td class="mono">${fmt(e.deletedAt)}</td><td>${esc(e.kindLabel||'')}</td><td>${esc(e.summary||'-')}</td><td>${esc(e.deletedBy||'-')}</td><td class="tight">${left}일</td>
+            <td class="tight" style="white-space:nowrap;"><button class="btn btn-sm btn-primary" data-trash-restore="${esc(e.key)}">복원</button> <button class="btn btn-sm" style="color:#E5484D;border-color:#E5484D;" data-trash-del="${esc(e.key)}">영구삭제</button></td></tr>`;
+        }).join('')}
+      </tbody></table></div>` : `<div class="empty" style="padding:24px 0;">휴지통이 비어 있습니다</div>`}
+    </div>`;
+  el.querySelectorAll('[data-tk]').forEach(b=> b.addEventListener('click', ()=>{ TrashState.filter = b.dataset.tk; renderTrash(); }));
+  el.querySelectorAll('[data-trash-restore]').forEach(b=> b.addEventListener('click', ()=> trashRestore(b.dataset.trashRestore)));
+  el.querySelectorAll('[data-trash-del]').forEach(b=> b.addEventListener('click', ()=> trashDeleteForever(b.dataset.trashDel)));
+}
+async function trashRestore(key){
+  const e = (TrashState.items||{})[key];
+  if(!e || !e.path || !e.origId || !e.data){ toast('복원할 수 없는 항목입니다'); return; }
+  if(!confirm(`"${e.summary||e.kindLabel}" 을(를) 원래 자리로 복원할까요?`)) return;
+  try{
+    const ref = db.ref(e.path+'/'+e.origId);
+    if((await ref.once('value')).exists()){ toast('같은 번호의 기록이 이미 있어 복원하지 않았습니다'); return; }
+    await ref.set(e.data);
+    if(!(await ref.once('value')).exists()) throw new Error('복원 확인 실패');
+    await db.ref(TRASH_PATH+'/'+key).remove(); // 복원이 확인된 뒤에만 휴지통에서 제거
+    toast('복원했습니다');
+  }catch(err){ console.error(err); toast('복원하지 못했습니다 ('+(err.code||err.message||'오류')+')'); }
+}
+async function trashDeleteForever(key){
+  const e = (TrashState.items||{})[key]; if(!e) return;
+  if(!confirm(`"${e.summary||e.kindLabel}" 을(를) 영구삭제할까요?\n이 작업은 되돌릴 수 없습니다.`)) return;
+  try{ await db.ref(TRASH_PATH+'/'+key).remove(); toast('영구삭제했습니다'); }
+  catch(err){ toast('삭제하지 못했습니다 ('+(err.code||err.message||'오류')+')'); }
+}
 
 /* ============================================================
    7. 대시보드
@@ -3123,7 +3279,7 @@ function openPermitModal(existing, presetOrigin){
         </div>
         <input type="text" id="f_equipmentOther" value="${esc(v.equipmentOther||'')}" placeholder="${t('placeholder_equip_other')}" style="margin-top:8px;${v.equipmentOther?'':'display:none'}">
       </div>
-      <div class="field"><label>${t('lbl_hazard_measures')} *</label><textarea id="f_hazardDetail" placeholder="예: 협착·끼임, 낙하물 위험 — 설비 전원 차단(LOTO) 후 작업, 방호덮개 설치, 보호구 착용">${esc(v.hazardDetail||'')}</textarea></div>
+      <div class="field"><label>${t('lbl_hazard_measures')} *</label><div id="hzHints" style="display:none;font-size:12px;color:var(--ink-faint);line-height:1.6;margin:0 0 6px;"></div><textarea id="f_hazardDetail" style="min-height:110px;" placeholder="위 위험요인을 체크하면 항목별 줄이 자동으로 생깁니다. 각 줄의 ' : ' 뒤에 안전조치를 적어주세요.">${esc(v.hazardDetail||'')}</textarea></div>
 
       <div class="divider"></div>
       <div class="field">
@@ -3150,6 +3306,12 @@ function openPermitModal(existing, presetOrigin){
         </select>
         ${(isDept && !canApprove) ? `<p class="hint">최종 승인·반려는 안전환경부 또는 마스터 계정이 처리합니다. 검토가 끝나면 "검토완료"로 넘겨주세요.</p>` : ''}
         <p class="hint">진행 순서: 신청 → 검토완료(검토자 서명) → 승인(승인자 서명) → 종료. 서명 없이, 또는 순서를 건너뛰고는 진행할 수 없습니다.</p>
+        ${(isAdmin && isEdit && (v.status==='검토완료' || v.status==='승인')) ? `
+        <div style="margin-top:8px;padding:10px 12px;border:1px dashed #E5484D;border-radius:8px;background:#FFF8F8;">
+          <p class="hint" style="margin:0 0 6px;color:#B42318;font-weight:700;">마스터 전용 — 잘못 처리한 단계 되돌리기</p>
+          ${v.status==='승인' ? `<button type="button" class="btn btn-sm" id="undoApproveBtn" style="color:#B42318;border-color:#E5484D;">승인 취소 (승인 서명 삭제 → 검토완료로)</button>` : ''}
+          ${v.status==='검토완료' ? `<button type="button" class="btn btn-sm" id="undoReviewBtn" style="color:#B42318;border-color:#E5484D;">검토 취소 (검토 서명 삭제 → 검토중으로)</button>` : ''}
+        </div>` : ''}
       </div>
       <div class="field"><label>${t('lbl_review_comment')}</label><textarea id="f_reviewComment" placeholder="${t('lbl_review_comment_placeholder')}">${esc(v.reviewComment||'')}</textarea></div>
       ${canProcess ? `
@@ -3190,6 +3352,65 @@ function openPermitModal(existing, presetOrigin){
   document.getElementById('f_eqOtherCheck').addEventListener('change', e=>{
     document.getElementById('f_equipmentOther').style.display = e.target.checked ? '' : 'none';
   });
+  // ---- 위험요인 체크 → 조치사항 칸에 "1. 항목 : " 줄 자동 생성 (체크 해제 시 줄 삭제·번호 재정렬) ----
+  const hzTa = document.getElementById('f_hazardDetail');
+  const hzOtherTxt = document.getElementById('f_equipmentOther');
+  let hzToggled = false; // 이번 작성에서 위험요인 체크를 바꿨는지 (기존 건은 건드리지 않기 위함)
+  const HZ_RE = /^\s*\d+\s*[.)]\s*(.+?)\s*[:：]\s*(.*)$/;
+  const hzIsKnown = lb => EQUIPMENT_OPTIONS.includes(lb) || lb==='기타' || lb.startsWith('기타(');
+  const hzOtherLabel = ()=>{ const tx = hzOtherTxt.value.trim(); return tx ? `기타(${tx})` : '기타'; };
+  const hzCheckedLabels = ()=>{
+    const arr = EQUIPMENT_OPTIONS.filter(o=> document.querySelector('.eq-check[value="'+o.replace(/"/g,'\\"')+'"]:checked'));
+    if(document.getElementById('f_eqOtherCheck').checked) arr.push(hzOtherLabel());
+    return arr;
+  };
+  const hzParse = text=>{
+    const map = {}, free = [];
+    String(text||'').split('\n').forEach(line=>{
+      if(!line.trim()) return;
+      const m = line.match(HZ_RE);
+      if(m && hzIsKnown(m[1].trim())) map[m[1].trim()] = m[2].trim(); else free.push(line.trimEnd());
+    });
+    return { map, free };
+  };
+  const hzRender = (labels, map, free)=>{
+    const lines = labels.map((lb,i)=> `${i+1}. ${lb} : ${map[lb]||''}`);
+    hzTa.value = lines.concat(free).join('\n');
+    const hints = labels.map(lb=>{ const key = lb.startsWith('기타') ? '기타' : lb; return EQUIP_MEASURE_HINT[key] ? `<div>• <b>${esc(lb)}</b> — 예: ${esc(EQUIP_MEASURE_HINT[key])}</div>` : ''; }).join('');
+    const box = document.getElementById('hzHints'); box.innerHTML = hints; box.style.display = hints ? '' : 'none';
+  };
+  const hzSync = (prevOtherLabel)=>{
+    const { map, free } = hzParse(hzTa.value);
+    if(prevOtherLabel && map[prevOtherLabel]!==undefined && prevOtherLabel!==hzOtherLabel()){ map[hzOtherLabel()] = map[prevOtherLabel]; delete map[prevOtherLabel]; }
+    hzRender(hzCheckedLabels(), map, free);
+  };
+  document.querySelectorAll('.eq-check').forEach(cb=> cb.addEventListener('change', ()=>{
+    const lb = cb.value;
+    if(!cb.checked){
+      const { map } = hzParse(hzTa.value);
+      if(map[lb]){ if(!confirm(`"${lb}" 항목에 적어둔 안전조치가 있습니다.\n체크를 해제하면 해당 줄이 삭제됩니다. 계속할까요?`)){ cb.checked = true; return; } }
+    }
+    hzToggled = true; hzSync();
+  }));
+  let hzOtherPrev = document.getElementById('f_eqOtherCheck').checked ? hzOtherLabel() : '';
+  document.getElementById('f_eqOtherCheck').addEventListener('change', e=>{
+    if(!e.target.checked){
+      const { map } = hzParse(hzTa.value); const lb = hzOtherLabel();
+      if(map[lb]){ if(!confirm(`"${lb}" 항목에 적어둔 안전조치가 있습니다.\n체크를 해제하면 해당 줄이 삭제됩니다. 계속할까요?`)){ e.target.checked = true; document.getElementById('f_equipmentOther').style.display = ''; return; } }
+    }
+    hzToggled = true; hzSync(hzOtherPrev); hzOtherPrev = e.target.checked ? hzOtherLabel() : '';
+  });
+  hzOtherTxt.addEventListener('change', ()=>{ if(document.getElementById('f_eqOtherCheck').checked){ hzToggled = true; hzSync(hzOtherPrev); hzOtherPrev = hzOtherLabel(); } });
+  // 저장 전 검사: 체크한 위험요인마다 "항목 : 안전조치" 줄이 있고 조치가 적혀 있어야 함 (신규 신청 또는 이번에 체크를 바꾼 경우)
+  const hzValidate = ()=>{
+    if(isEdit && !hzToggled) return true;
+    const labels = hzCheckedLabels(); if(!labels.length) return true;
+    const { map } = hzParse(hzTa.value);
+    const bad = labels.filter(lb=> !map[lb] || map[lb].length<2);
+    if(bad.length){ alert('아래 위험요인의 안전조치를 적어주세요.\n(각 줄의 " : " 뒤에 입력)\n\n- ' + bad.join('\n- ')); return false; }
+    return true;
+  };
+
   let approverSigData = v.approverSignature || '';
   let deptSigData = v.deptSignature || '';
   let approverSigTouched = false, deptSigTouched = false; // 이번 처리에서 직접 서명했는지 (이전 서명 재사용 방지)
@@ -3217,6 +3438,32 @@ function openPermitModal(existing, presetOrigin){
       });
     });
   }
+  // 마스터 전용: 검토/승인 되돌리기 (종료·작업종료 확인이 입력된 건은 제외)
+  const doUndo = async (kind)=>{
+    const cur = DataStore.get(PATHS.permits)[existing && existing.id];
+    if(!cur || State.mode!=='admin') return;
+    const stamp = Date.now();
+    let patch, ask;
+    if(kind==='approve'){
+      if(cur.status!=='승인'){ toast('현재 승인 상태가 아닙니다'); return; }
+      if(cur.terminationEnteredAt || cur.terminationLocked){ toast('작업종료 확인이 입력된 건은 승인을 취소할 수 없습니다'); return; }
+      ask = '승인을 취소할까요?\n승인자 성명·서명·승인 시각이 삭제되고 "검토완료" 상태로 돌아갑니다.';
+      patch = { status:'검토완료', approverName:null, approverSignature:null, approvedAt:null };
+    }else{
+      if(cur.status!=='검토완료'){ toast('현재 검토완료 상태가 아닙니다'); return; }
+      ask = '검토를 취소할까요?\n검토자 성명·서명·검토 시각이 삭제되고 "검토중" 상태로 돌아갑니다.\n(관리감독자가 다시 검토완료 처리해야 합니다)';
+      patch = { status:'검토중', deptName:null, deptSignature:null, reviewCompletedAt:null };
+    }
+    if(!confirm(ask)) return;
+    patch['revertLog/'+stamp] = { at:stamp, by:'마스터', from:cur.status, to:patch.status, prevReviewer: kind==='review' ? (cur.deptName||'') : (cur.approverName||'') };
+    try{
+      await DataStore.update(PATHS.permits, existing.id, patch);
+      toast(kind==='approve' ? '승인을 취소했습니다 (검토완료 상태)' : '검토를 취소했습니다 (검토중 상태)');
+      closeModal(); renderPermits();
+    }catch(err){ /* DataStore가 실패 메시지를 이미 보여줌 */ }
+  };
+  if(document.getElementById('undoApproveBtn')) document.getElementById('undoApproveBtn').addEventListener('click', ()=>doUndo('approve'));
+  if(document.getElementById('undoReviewBtn')) document.getElementById('undoReviewBtn').addEventListener('click', ()=>doUndo('review'));
   if(canApprove){
     const statusSel = document.getElementById('f_status');
     const approverFields = document.getElementById('approverFields');
@@ -3232,6 +3479,7 @@ function openPermitModal(existing, presetOrigin){
     });
   }
   document.getElementById('savePermitBtn').addEventListener('click', async ()=>{
+    if(!hzValidate()) return;
     const equipment = Array.from(document.querySelectorAll('.eq-check:checked')).map(el=>el.value);
     const equipmentOther = document.getElementById('f_eqOtherCheck').checked ? document.getElementById('f_equipmentOther').value.trim() : '';
     const data = {
@@ -3275,6 +3523,13 @@ function openPermitModal(existing, presetOrigin){
       const newStatus = document.getElementById('f_status').value;
       data.status = newStatus;
       data.reviewComment = document.getElementById('f_reviewComment').value.trim();
+      // 단계가 바뀌는 저장은 한 번 더 확인 (검토완료를 승인으로 착각하는 실수 방지)
+      if(newStatus!==v.status && (newStatus==='검토완료' || newStatus==='승인')){
+        const msg = newStatus==='검토완료'
+          ? '"검토완료"로 저장합니다.\n\n※ 검토완료는 검토자(관리감독자)의 서명 단계이며, 최종 승인이 아닙니다.\n계속할까요?'
+          : '"승인"으로 저장합니다.\n\n※ 승인자 성명·서명이 최종 승인으로 기록됩니다.\n계속할까요?';
+        if(!confirm(msg)) return;
+      }
       // 정해진 순서(신청 → 검토완료 → 승인 → 종료)를 건너뛰는 처리는 막음
       if(newStatus==='종료' && v.status!=='승인' && v.status!=='종료'){ toast('승인이 끝난 허가서만 종료 처리할 수 있습니다'); return; }
       // 부서관리자가 "검토완료"로 넘기면 전체관리자에게 NEW로 표시되도록 시점 기록
@@ -3414,7 +3669,7 @@ function openPermitDetail(id){
   if(State.mode==='admin'){
     document.getElementById('delBtn').addEventListener('click', async ()=>{
       if(confirm(t('confirm_delete_permit'))){
-        await DataStore.remove(PATHS.permits, id); closeModal(); toast(t('toast_deleted')); renderPermits();
+        if(await trashMove('permits', PATHS.permits, id)){ closeModal(); toast('휴지통으로 이동했습니다 (30일간 복원 가능)'); renderPermits(); }
       }
     });
   }
@@ -4833,7 +5088,7 @@ function openRiskDetail(id){
   if(State.mode==='admin'){
     document.getElementById('delBtn').addEventListener('click', async ()=>{
       if(confirm(t('confirm_delete'))){
-        await DataStore.remove(PATHS.risks, id); closeModal(); toast(t('toast_deleted')); renderRisks();
+        if(await trashMove('risks', PATHS.risks, id)){ closeModal(); toast('휴지통으로 이동했습니다 (30일간 복원 가능)'); renderRisks(); }
       }
     });
   }
@@ -5670,7 +5925,7 @@ function openIncidentDetail(id){
   if(isAdmin){
     document.getElementById('delBtn').addEventListener('click', async ()=>{
       if(confirm(t('confirm_delete_incident'))){
-        await DataStore.remove(PATHS.incidents, id); closeModal(); toast(t('toast_deleted')); renderIncidents();
+        if(await trashMove('incidents', PATHS.incidents, id)){ closeModal(); toast('휴지통으로 이동했습니다 (30일간 복원 가능)'); renderIncidents(); }
       }
     });
   }
@@ -9664,13 +9919,15 @@ function renderS5STabBody(body){
   if(deleteSelBtn){
     deleteSelBtn.addEventListener('click', async ()=>{
       const count = s5sSelectedIds.size;
-      if(!confirm(`선택한 ${count}건을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+      if(!confirm(State.mode==='admin' ? `선택한 ${count}건을 삭제할까요?\n삭제한 건은 휴지통에 30일간 보관됩니다.` : `선택한 ${count}건을 삭제할까요? 되돌릴 수 없습니다.`)) return;
       deleteSelBtn.disabled = true; deleteSelBtn.textContent = '삭제 중...';
+      let okN = 0, failN = 0;
       for(const id of Array.from(s5sSelectedIds)){
-        await DataStore.remove(s5sPathForTab(tab), id);
+        if(await trashMove('s5s', s5sPathForTab(tab), id, tab)) okN++; else failN++;
       }
       s5sSelectedIds.clear();
-      toast('삭제되었습니다');
+      if(State.mode==='admin') toast(failN ? `${okN}건은 휴지통으로 이동했고, ${failN}건은 삭제하지 못했습니다` : `${okN}건을 휴지통으로 이동했습니다`);
+      else toast(failN ? `${okN}건 삭제, ${failN}건은 삭제하지 못했습니다` : '삭제되었습니다');
       renderS5S();
     });
   }
@@ -10486,6 +10743,7 @@ function boot(){
   // 나머지는 해당 메뉴를 한 번 열어야 그 뒤로 실시간이 된다 — 트래픽 절약을 위한 의도된 차등.
   if(State.mode==='admin'){
     ensurePathsSubscribed(Object.values(PATHS));
+    setTimeout(trashPurgeExpired, 3000); // 휴지통에서 30일 지난 건 정리 (마스터 접속 시)
   }else if(notifyEnabled()){
     // 알림을 켠 사람에 한해서만 알림 대상 4곳을 어느 메뉴에 머물든 놓치지 않도록 미리 구독한다.
     // 알림을 안 켰으면 원래대로 대시보드 기본 3곳(작업허가·위험성평가·사고접수)만 구독하고,
