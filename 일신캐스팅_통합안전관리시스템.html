@@ -11336,49 +11336,76 @@ function ppeLedgerSheet(spec){
   return { name:spec.name, cols, cells, merges, rowH, rowBreaks:breaks, printArea:`$B$2:$${ppeCol(cN)}$${lastRow}`, printTitles:'$5:$6', landscape:false };
 }
 // 대장 종류(체크박스 단위): 품목마다 1개. 안전화·귀마개 등 종류가 여러 개여도 한 대장.
+// 단, 월 일괄 장갑류(반코팅·면·등천·이중황)는 한 장(공정 순)으로 묶고, 마스크 등은 품목별로 따로 한다.
 function ppeLedgerList(){
-  return ppeItems().map(item=>({
-    id:item.id, item, name:item.name,
-    layout: item.hasSize ? 'shoes' : (item.method==='monthly' ? 'batch' : 'std'),
-    monthly: item.method==='monthly'
-  }));
+  const out = [];
+  let gloveGroup = null;
+  ppeItems().forEach(item=>{
+    if(item.method==='monthly' && /장갑/.test(item.name||'')){
+      if(!gloveGroup){
+        gloveGroup = { id:'grp_gloves', name:'장갑', group:true, items:[], item:item, layout:'batch', monthly:true };
+        out.push(gloveGroup);
+      }
+      gloveGroup.items.push(item);
+      return;
+    }
+    out.push({
+      id:item.id, item, items:[item], name:item.name,
+      layout: item.hasSize ? 'shoes' : (item.method==='monthly' ? 'batch' : 'std'),
+      monthly: item.method==='monthly'
+    });
+  });
+  return out;
 }
-// sel: 선택한 품목 id 배열, filledMonth: '월 일괄 품목은 이 달 저장 내용으로 채움'(월 문자열) 또는 null(전부 빈 대장)
+// sel: 선택한 대장 id 배열, filledMonth: '월 일괄 품목은 이 달 저장 내용으로 채움'(월 문자열) 또는 null(전부 빈 대장)
 function ppeLedgerSpecs(sel, filledMonth){
   const cfg = ppeCfg();
   const specs = [];
   ppeLedgerList().filter(l=> sel.includes(l.id)).forEach(l=>{
-    const kinds = ppeKinds(l.item);
-    const base = { name:l.name, layout:l.layout, qtyHeader: l.item.unit==='박스' ? '수량\n(box)' : '' };
+    const base = { name:l.name, layout:l.layout, qtyHeader: (!l.group && l.item.unit==='박스') ? '수량\n(box)' : '' };
     if(l.monthly && filledMonth){
-      const kind = kinds[0]; if(!kind) return;
-      const issues = ppeIssues().filter(r=>r.src==='batch' && r.month===filledMonth && r.itemId===l.item.id);
+      const issues = ppeIssues().filter(r=>r.src==='batch' && r.month===filledMonth);
       const rows = [];
-      cfg.units.forEach(u=>{
-        const r = issues.find(x=>x.unitId===u.id);
-        if(r && r.qty>0) rows.push({ date:r.date, process:u.name, name:kind.name, cert:kind.cert||'', qty:r.qty });
+      cfg.units.forEach(u=>{                       // 공정 순 → 그 공정 안에서 품목 순
+        l.items.forEach(it=>{
+          const kind = ppeKinds(it)[0]; if(!kind) return;
+          const r = issues.find(x=>x.itemId===it.id && x.unitId===u.id);
+          if(r && r.qty>0) rows.push({ date:r.date, process:u.name, name:kind.name, cert:kind.cert||'', qty:r.qty });
+        });
       });
       if(rows.length){ specs.push({ ...base, rows, blank:false }); return; }
     }
     // 빈 대장: 품명/인증번호만 미리 인쇄
-    let blankName = l.item.name, blankCert = '';
-    if(l.layout==='shoes'){
-      blankName = '안전화\n(' + kinds.map(k=>k.name.replace(/^안전화\(|\)$/g,'')).join('·') + ')';
-      blankCert = kinds.map(k=>k.cert).filter(Boolean).join('\n');
+    let blankName = '', blankCert = '';
+    if(l.group){
+      blankName = '장갑';
     }else{
-      blankName = kinds.length>1 ? l.item.name : kinds[0].name;
-      blankCert = [...new Set(kinds.map(k=>k.cert).filter(Boolean))].join('\n');
+      const kinds = ppeKinds(l.item);
+      if(l.layout==='shoes'){
+        blankName = '안전화\n(' + kinds.map(k=>k.name.replace(/^안전화\(|\)$/g,'')).join('·') + ')';
+        blankCert = kinds.map(k=>k.cert).filter(Boolean).join('\n');
+      }else{
+        blankName = kinds.length>1 ? l.item.name : kinds[0].name;
+        blankCert = [...new Set(kinds.map(k=>k.cert).filter(Boolean))].join('\n');
+      }
     }
     specs.push({ ...base, rows:[], blank:true, blankName, blankCert });
   });
   return specs;
 }
-function ppeDownloadLedger(sel, filledMonth){
+// 대장마다 엑셀 파일을 따로 만든다 (장갑 1개 · 마스크 1개 · …). 2개 이상이면 zip으로 묶어 받는다.
+async function ppeDownloadLedger(sel, filledMonth){
   if(typeof PizZip==='undefined'){ toast('엑셀 도구를 불러오지 못했습니다'); return; }
   const specs = ppeLedgerSpecs(sel, filledMonth);
   if(!specs.length){ toast('출력할 대장을 선택해주세요'); return; }
-  const blob = ppeXlsxBuild(specs.map(ppeLedgerSheet));
-  ppeDownloadBlob(blob, `안전보호구_지급대장${filledMonth?'_'+filledMonth:'_빈대장'}.xlsx`);
+  const tag = filledMonth ? filledMonth : '빈대장';
+  const safe = x => String(x).replace(/[\\/:*?"<>|\s]+/g,'_');
+  const files = specs.map(sp=>({ name:`안전보호구_지급대장_${safe(sp.name)}_${tag}.xlsx`, blob:ppeXlsxBuild([ppeLedgerSheet(sp)]) }));
+  if(files.length===1){ ppeDownloadBlob(files[0].blob, files[0].name); return; }
+  const zip = new PizZip();
+  for(const f of files) zip.file(f.name, await f.blob.arrayBuffer());
+  ppeDownloadBlob(zip.generate({ type:'blob', mimeType:'application/zip', compression:'DEFLATE' }), `안전보호구_지급대장_${tag}.zip`);
+  toast(`대장 ${files.length}개를 zip으로 받습니다 (품목별 파일)`);
 }
 
 /* ---------- 화면 ---------- */
@@ -11761,7 +11788,8 @@ function renderPpeIssue(body){
   // ---- 지급대장 엑셀 (간단 팝업)
   $('lgOpen').addEventListener('click', ()=>{
     const ledgers = ppeLedgerList();
-    const sel = (PPEState.ledgerSel && PPEState.ledgerSel.length) ? PPEState.ledgerSel : ledgers.map(l=>l.id);
+    const validSel = (PPEState.ledgerSel||[]).filter(id=> ledgers.some(l=>l.id===id));
+    const sel = validSel.length ? validSel : ledgers.map(l=>l.id);
     showModal(`
       <div class="modal-head"><h3>지급대장 엑셀</h3><button class="x-btn" data-close>✕</button></div>
       <div class="modal-body">
@@ -11788,7 +11816,7 @@ function renderPpeIssue(body){
         if(!(await saveBatch())) return;
         await new Promise(r=> setTimeout(r, 150));
       }
-      ppeDownloadLedger(picked, mode==='filled' ? m : null);
+      await ppeDownloadLedger(picked, mode==='filled' ? m : null);
       closeModal();
       if(mode==='filled') renderPpe(true);
     });
