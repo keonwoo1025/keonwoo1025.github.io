@@ -10891,7 +10891,9 @@ const PPEState = {
 function ppeArr(x){ return Array.isArray(x) ? x.filter(v=>v!=null) : Object.values(x||{}); }
 function ppeItems(){ return objToArr(DataStore.get(PATHS.ppeItems)).sort((a,b)=>(a.order||0)-(b.order||0)); }
 function ppeKinds(item){ return ppeArr(item && item.kinds); }
-function ppeIssues(){ return objToArr(DataStore.get(PATHS.ppeIssues)); }
+function ppeIssuesAll(){ return objToArr(DataStore.get(PATHS.ppeIssues)); }
+// 집계·예산·내역에 쓰는 지급 기록: 월 일괄의 '임시저장'(draft) 건은 확정 전이므로 제외
+function ppeIssues(){ return ppeIssuesAll().filter(r=> !r.draft); }
 function ppeCfg(){
   const c = (DataStore.get(PATHS.ppeConfig)||{}).main || {};
   return { units: ppeArr(c.units), std: c.std || {}, heads: c.heads || {}, stdp: c.stdp || {}, v: c.v || 1 };
@@ -11006,7 +11008,7 @@ async function ppeMigrate(){
     if(cfg.v<3){
       units = units.map(u=> u.name==='집진기' ? { ...u, monthly:false } : u);
       if(!units.some(u=>u.name==='집진기')) units.push({ id:'u'+(Date.now()), name:'집진기', monthly:false });
-      for(const r of ppeIssues()){
+      for(const r of ppeIssuesAll()){
         if(r.status==='planned') await DataStore.update(PATHS.ppeIssues, r.id, { status:'confirmed' });
       }
     }
@@ -11364,7 +11366,7 @@ function ppeLedgerSpecs(sel, filledMonth){
   ppeLedgerList().filter(l=> sel.includes(l.id)).forEach(l=>{
     const base = { name:l.name, layout:l.layout, qtyHeader: (!l.group && l.item.unit==='박스') ? '수량\n(box)' : '' };
     if(l.monthly && filledMonth){
-      const issues = ppeIssues().filter(r=>r.src==='batch' && r.month===filledMonth);
+      const issues = ppeIssuesAll().filter(r=>r.src==='batch' && r.month===filledMonth); // 임시저장 내용도 인쇄 가능
       const rows = [];
       cfg.units.forEach(u=>{                       // 공정 순 → 그 공정 안에서 품목 순
         l.items.forEach(it=>{
@@ -11504,8 +11506,9 @@ function renderPpeIssue(body){
   const cfg = ppeCfg(), flat = ppeFlatKinds();
   const items = ppeItems().filter(i=>i.method==='monthly');
   const units = cfg.units.filter(u=>u.monthly);
-  const allIssues = ppeIssues();
-  const saved = allIssues.filter(r=>r.src==='batch' && r.month===m);
+  const allIssues = ppeIssues();                       // 집계 대상(확정분)
+  const saved = ppeIssuesAll().filter(r=>r.src==='batch' && r.month===m);   // 월 일괄 저장분(임시저장 포함)
+  const batchState = !saved.length ? 'none' : (saved.some(r=>r.draft) ? 'draft' : 'confirmed');
   const byKey = {}; saved.forEach(r=>{ byKey[r.unitId+'|'+r.itemId] = r; });
   const useSaved = saved.length>0 && !PPEState.forceStd;
   const dateVal = (saved[0] && saved[0].date) || (m+'-01');
@@ -11591,7 +11594,7 @@ function renderPpeIssue(body){
         ${ppeInfo('수량은 지급기준 탭의 현행 월 기준표가 기본값입니다. 바뀐 곳만 고치고 저장하면 집계에 반영되고, 출력한 대장에 종이로 서명을 받습니다. 틀리면 여기서 다시 고쳐 저장하세요(수량 0 = 삭제).')}</div>
       <div class="mrow" style="margin-bottom:10px;">
         <label style="font-weight:700;font-size:13px;">지급일 <input type="date" id="ppeBatchDate" value="${dateVal}" class="btn btn-sm"></label>
-        ${ppeBadge(saved.length ? '저장됨 · 집계 반영' : '저장 안 됨 · 기준표 기본값')}
+        <span id="ppeBatchBadge">${batchState==='draft' ? '<span class="badge" style="background:#FFF3E0;color:#B54708;">임시저장 · 집계 미반영 (한 번 더 누르면 확정)</span>' : batchState==='confirmed' ? '<span class="badge" style="background:#E7F6EC;color:#067647;">확정 · 집계 반영</span>' : ppeBadge('저장 안 됨 · 기준표 기본값')}</span>
         <span class="hint">기준 대비 <b style="color:${PPE_RED};">많음</b> · <b style="color:${PPE_BLUE};">적음</b> · 회색 = 기준 없음(쓰면 빨강)</span>
       </div>
       <div class="table-wrap" style="margin-bottom:10px;"><table>
@@ -11605,6 +11608,7 @@ function renderPpeIssue(body){
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn" id="ppeStdBtn">기준표 기본값으로 되돌리기</button>
         <button class="btn btn-primary" id="ppeSave">저장</button>
+        <span class="hint" id="ppeSaveHint" style="align-self:center;"></span>
       </div>
     </div>
 
@@ -11684,7 +11688,7 @@ function renderPpeIssue(body){
   };
   body.querySelectorAll('.ppe-q').forEach(inp=>{ paint(inp); inp.addEventListener('input', ()=>{ paint(inp); calc(); }); });
   calc();
-  const saveBatch = async ()=>{
+  const saveBatch = async ()=>{ // 항상 '임시저장'(draft)으로 저장 — 확정은 별도 단계
     const date = $('ppeBatchDate').value;
     if(!date || date.slice(0,7)!==m){ toast('지급일은 대상 월 안의 날짜여야 합니다'); return false; }
     const writes = [];
@@ -11695,7 +11699,7 @@ function renderPpeIssue(body){
       const qty = Number(inp.value) || 0;
       const id = `bm_${m}_${uid}_${iid}`;
       if(qty>0){
-        writes.push(DataStore.update(PATHS.ppeIssues, id, { by:ppeActor(), src:'batch', month:m, date, itemId:iid, kind:kind.name, unitId:uid, who:u.name, rtype:'process', qty, stdQty:Number(inp.dataset.std)||0, createdAt:Date.now() }));
+        writes.push(DataStore.update(PATHS.ppeIssues, id, { by:ppeActor(), src:'batch', month:m, date, itemId:iid, kind:kind.name, unitId:uid, who:u.name, rtype:'process', qty, stdQty:Number(inp.dataset.std)||0, draft:true, createdAt:Date.now() }));
       }else if(byKey[uid+'|'+iid]){
         writes.push(DataStore.remove(PATHS.ppeIssues, id));
       }
@@ -11704,7 +11708,38 @@ function renderPpeIssue(body){
     PPEState.forceStd = false;
     return true;
   };
-  $('ppeSave').addEventListener('click', async ()=>{ if(await saveBatch()){ toast('저장했습니다 (집계에 반영)'); renderPpe(true); } });
+  // 저장 → 임시저장(집계 미반영) / 변화 없이 한 번 더 누르면 확정(집계 반영). 값을 바꾸면 다시 임시저장부터.
+  const batchDirty = ()=>{
+    if(batchState==='none') return true;
+    if($('ppeBatchDate').value !== dateVal) return true;
+    return Array.from(body.querySelectorAll('.ppe-q')).some(inp=> (Number(inp.value)||0) !== (Number((byKey[inp.dataset.u+'|'+inp.dataset.i]||{}).qty)||0));
+  };
+  const refreshSaveBtn = ()=>{
+    const btn = $('ppeSave'), hint = $('ppeSaveHint'); if(!btn) return;
+    const locked = Date.now() < (PPEState.confirmLock||0);
+    const dirty = batchDirty();
+    btn.classList.remove('btn-primary'); btn.style.background = ''; btn.style.color = ''; btn.style.borderColor = '';
+    if(dirty){ btn.textContent = '저장 (임시저장)'; btn.classList.add('btn-primary'); btn.disabled = false; hint.textContent = batchState==='confirmed' ? '※ 수정 후에는 다시 확정해야 집계에 반영됩니다' : ''; }
+    else if(batchState==='draft'){ btn.textContent = '확정 (집계에 반영)'; btn.style.background = '#067647'; btn.style.color = '#fff'; btn.style.borderColor = '#067647'; btn.disabled = locked; hint.textContent = locked ? '저장됨 — 잠시 후 확정할 수 있습니다' : '인쇄·서명 후 눌러 확정하세요'; }
+    else { btn.textContent = '확정됨'; btn.disabled = true; hint.textContent = '값을 바꾸면 수정 저장할 수 있습니다'; }
+    if(locked && !dirty && batchState==='draft') setTimeout(refreshSaveBtn, Math.max(50, PPEState.confirmLock - Date.now() + 30));
+  };
+  body.querySelectorAll('.ppe-q').forEach(inp=> inp.addEventListener('input', refreshSaveBtn));
+  $('ppeBatchDate').addEventListener('change', refreshSaveBtn);
+  refreshSaveBtn();
+  $('ppeSave').addEventListener('click', async ()=>{
+    if(batchDirty()){
+      if(await saveBatch()){
+        PPEState.confirmLock = Date.now() + 1000;
+        toast(batchState==='confirmed' ? '수정 내용을 임시저장했습니다 — 한 번 더 눌러 확정하면 집계에 반영됩니다' : '임시저장했습니다 — 한 번 더 누르면 확정(집계 반영)');
+        renderPpe(true);
+      }
+    }else if(batchState==='draft'){
+      if(Date.now() < (PPEState.confirmLock||0)) return;
+      await Promise.all(saved.map(r=> DataStore.update(PATHS.ppeIssues, r.id, { draft:null })));
+      toast('확정했습니다 (집계에 반영)'); renderPpe(true);
+    }
+  });
   $('ppeStdBtn').addEventListener('click', ()=>{ PPEState.forceStd = true; renderPpe(true); });
 
   // ---- ① 요청 시 지급 (여러 행)
@@ -11813,8 +11848,7 @@ function renderPpeIssue(body){
       const mode = (document.querySelector('[name="lgMode"]:checked')||{}).value || 'filled';
       PPEState.ledgerSel = picked; PPEState.ledgerMode = mode;
       if(mode==='filled'){
-        if(!(await saveBatch())) return;
-        await new Promise(r=> setTimeout(r, 150));
+        if(batchDirty()){ if(!(await saveBatch())) return; await new Promise(r=> setTimeout(r, 150)); } // 변경이 있을 때만 임시저장 (확정은 하지 않음)
       }
       await ppeDownloadLedger(picked, mode==='filled' ? m : null);
       closeModal();
@@ -12395,7 +12429,7 @@ function renderPpeSettings(body){
     <div class="card" style="padding:16px 18px;margin-bottom:12px;">
       <div class="ppe-sec">🔁 기록 월 이동 ${ppeInfo('잘못된 달에 입력한 지급 기록을 통째로 다른 달로 옮깁니다. 일자는 같은 날짜로 따라가고(없는 날짜는 말일), 월 일괄 기록만 옮깁니다(요청 시 지급은 일자 기준이라 그대로 둡니다).')}</div>
       <div class="mrow">
-        <select id="mvFrom" class="btn btn-sm">${[...new Set(ppeIssues().filter(r=>r.src==='batch').map(r=>r.month).filter(Boolean))].sort().map(x=>`<option value="${x}">${x} (월 일괄 ${ppeIssues().filter(r=>r.src==='batch'&&r.month===x).length}건)</option>`).join('') || '<option value="">월 일괄 기록 없음</option>'}</select>
+        <select id="mvFrom" class="btn btn-sm">${[...new Set(ppeIssuesAll().filter(r=>r.src==='batch').map(r=>r.month).filter(Boolean))].sort().map(x=>`<option value="${x}">${x} (월 일괄 ${ppeIssuesAll().filter(r=>r.src==='batch'&&r.month===x).length}건)</option>`).join('') || '<option value="">월 일괄 기록 없음</option>'}</select>
         <span>→</span>
         <input type="month" id="mvTo" class="btn btn-sm">
         <button class="btn btn-sm btn-primary" id="mvGo">이동</button>
@@ -12425,8 +12459,8 @@ function renderPpeSettings(body){
     const from = $('mvFrom').value, to = $('mvTo').value;
     if(!from || !to){ toast('옮길 달과 이동할 달을 선택해주세요'); return; }
     if(from===to){ toast('같은 달입니다'); return; }
-    const src = ppeIssues().filter(r=>r.src==='batch' && r.month===from);
-    const dst = ppeIssues().filter(r=>r.src==='batch' && r.month===to).length;
+    const src = ppeIssuesAll().filter(r=>r.src==='batch' && r.month===from);
+    const dst = ppeIssuesAll().filter(r=>r.src==='batch' && r.month===to).length;
     if(!confirm(`${from} 월 일괄 ${src.length}건을 ${to}(으)로 옮길까요?${dst?`\n※ ${to}에 월 일괄 ${dst}건이 이미 있어, 같은 공정·품목은 덮어씁니다.`:''}`)) return;
     const [ty,tm] = to.split('-').map(Number), last = new Date(ty, tm, 0).getDate();
     for(const r of src){
