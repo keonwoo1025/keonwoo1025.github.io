@@ -1674,6 +1674,7 @@ const PATHS = {
   dailyVisits:'daily_visits', // 일일 방문자 집계 (날짜+기기ID를 키로 써서 중복 방문 제외)
   notices:'notices',
   contacts:'emergency_contacts',
+  noticeViews:'notice_views', // 공지 조회 기록 notice_views/{공지id}/{uid} (마스터·안전환경부만 열람)
   permitPartners:'permit_partners', // 작업허가 조회 전용 외주업체 (도급협의체와는 별개 — 고유링크로 접속)
   suggestions:'safety_suggestions', // 안전제안제도 (실명 접수, 일반사용자는 본인 제안만 조회)
   bugReports:'bug_reports', // 버그신고
@@ -2303,11 +2304,11 @@ function rpSvgBarsYear(cur, prev, selMonth, year){
     <line x1="${ml+108}" x2="${ml+122}" y1="8" y2="8" stroke="${RP_C.prev}" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="${ml+115}" cy="8" r="2.2" fill="#fff" stroke="${RP_C.prev}" stroke-width="1.3"/><text x="${ml+126}" y="11" font-size="8.5" fill="${RP_C.txt}">${year-1}년</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;font-family:inherit">${lg}${g}</svg>`;
 }
-function rpSvgTypes(rows){ // rows: [{label, m, c}]
+function rpSvgTypes(rows, l1, l2){ // rows: [{label, m, c}]  (기본 범례: 당월 / 올해 누적)
   const W=300,H=180,ml=62,mr=26,mt=22; const n=Math.max(rows.length,1), rh=Math.min(24,(H-mt-6)/n);
-  const mx = Math.max(1,...rows.map(r=>r.c));
+  const mx = Math.max(1,...rows.map(r=>Math.max(r.c,r.m)));
   const sx = v => (v/mx)*(W-ml-mr);
-  let g = `<rect x="${ml}" y="4" width="8" height="8" fill="${RP_C.cur}" rx="1"/><text x="${ml+11}" y="11" font-size="8.5" fill="${RP_C.txt}">당월</text><rect x="${ml+46}" y="4" width="8" height="8" fill="${RP_C.cum}" rx="1"/><text x="${ml+57}" y="11" font-size="8.5" fill="${RP_C.txt}">올해 누적</text>`;
+  let g = `<rect x="${ml}" y="4" width="8" height="8" fill="${RP_C.cur}" rx="1"/><text x="${ml+11}" y="11" font-size="8.5" fill="${RP_C.txt}">${l1||'당월'}</text><rect x="${ml+46}" y="4" width="8" height="8" fill="${RP_C.cum}" rx="1"/><text x="${ml+57}" y="11" font-size="8.5" fill="${RP_C.txt}">${l2||'올해 누적'}</text>`;
   if(!rows.length) g += `<text x="${W/2}" y="${H/2}" font-size="10" text-anchor="middle" fill="${RP_C.sub}">자료 없음</text>`;
   rows.forEach((r,i)=>{
     const y0 = mt + i*rh, bh = (rh-5)/2;
@@ -5137,6 +5138,58 @@ function getFilteredIncidentsList(){
   return filtered;
 }
 
+
+/* ---------- 사고접수 전년 대비 분석 (마스터·부서관리자) ---------- */
+function incAnalysisHtml(year){
+  const incs = objToArr(DataStore.get(PATHS.incidents)).filter(i=>i.datetime && !isNaN(new Date(i.datetime)));
+  const now = new Date(), thisYear = now.getFullYear();
+  const M = (year===thisYear) ? now.getMonth()+1 : 12;       // 비교 기간: 1월 ~ M월
+  const pad = n=>String(n).padStart(2,'0');
+  const inY = (i,y)=> new Date(i.datetime).getFullYear()===y;
+  const monthOf = i=> new Date(i.datetime).getMonth()+1;
+  const cur = incs.filter(i=>inY(i,year)), prv = incs.filter(i=>inY(i,year-1));
+  const upto = arr=> arr.filter(i=> monthOf(i)<=M);
+  const curP = upto(cur), prvP = upto(prv);
+  const byMonth = arr=> Array.from({length:12},(_,k)=> arr.filter(i=>monthOf(i)===k+1).length);
+  const cnt = (a,f)=> a.filter(f).length, leave = a=> a.reduce((s,i)=>s+(Number(i.leaveDays)||0),0);
+  const pct = (c,p)=> p===0 ? (c===0 ? '변동 없음' : '전년 0건') : `${c>=p?'+':''}${Math.round((c-p)/p*100)}%`;
+  const card = (title,c,p,unit)=>{ const d=c-p; const col = d>0?'#B23A3A':d<0?'#2E7D5B':'#777'; return `<div class="rp-card"><div class="rp-ct">${title}</div><div class="rp-cv"><div class="rp-cm"><b>${c}</b><span>${unit}</span><i>${year}년</i></div><div class="rp-cc"><b>${p}</b><span>${unit}</span><i>${year-1}년</i></div></div><div class="rp-cd" style="color:${col};">${d>0?'▲':d<0?'▼':'■'} ${Math.abs(d)}${unit} (${pct(c,p)})</div></div>`; };
+  const group = (keyFn,limit)=>{ const mp={}; curP.forEach(i=>{ const k=keyFn(i)||'기타'; (mp[k]=mp[k]||{m:0,c:0}).m++; }); prvP.forEach(i=>{ const k=keyFn(i)||'기타'; (mp[k]=mp[k]||{m:0,c:0}).c++; });
+    let rows = Object.entries(mp).map(([label,v])=>({label,m:v.m,c:v.c})).sort((a,b)=>(b.m+b.c)-(a.m+a.c)||b.m-a.m);
+    if(rows.length>limit){ const rest=rows.slice(limit-1); rows = rows.slice(0,limit-1).concat([{label:'그 외',m:rest.reduce((s,r)=>s+r.m,0),c:rest.reduce((s,r)=>s+r.c,0)}]); } return rows; };
+  const typeRows = group(i=>i.accidentType||i.type, 6), procRows = group(i=>i.process, 6), sevRows = group(i=>i.injurySeverity, 8);
+  const years = Array.from(new Set(incs.map(i=>new Date(i.datetime).getFullYear()).concat([thisYear]))).sort((a,b)=>b-a);
+  return `<style>${PERIODIC_REPORT_CSS}</style>
+    <div class="rp" style="padding:4px 2px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <label style="font-weight:700;font-size:13px;">기준 연도 <select id="incAnaYear" class="btn btn-sm" style="font-weight:700;">${years.map(y=>`<option value="${y}" ${y===year?'selected':''}>${y}년</option>`).join('')}</select></label>
+        <span class="hint">${year}년 1~${M}월 vs ${year-1}년 1~${M}월 (같은 기간 비교)</span>
+      </div>
+      <div class="rp-cards" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px;">
+        ${card('사고접수', curP.length, prvP.length, '건')}
+        ${card('산재 처리', cnt(curP,i=>i.isIndustrialAccident), cnt(prvP,i=>i.isIndustrialAccident), '건')}
+        ${card('휴업일수', leave(curP), leave(prvP), '일')}
+      </div>
+      <div class="rp-grid3">
+        <div class="rp-box"><div class="rp-bt">월별 사고접수 추이 <small>(막대 ${year} · 점선 ${year-1})</small></div>${rpSvgBarsYear(byMonth(cur), byMonth(prv), M, year)}</div>
+        <div class="rp-box"><div class="rp-bt">사고 유형별 <small>(${year} vs ${year-1})</small></div>${rpSvgTypes(typeRows, String(year), String(year-1))}</div>
+        <div class="rp-box"><div class="rp-bt">공정별 <small>(${year} vs ${year-1})</small></div>${rpSvgTypes(procRows, String(year), String(year-1))}</div>
+      </div>
+      <div class="rp-bt2">부상 정도별 <small>(1~${M}월)</small></div>
+      <table class="rp-t"><thead><tr><th>부상 정도</th><th>${year}년</th><th>${year-1}년</th><th>증감</th></tr></thead><tbody>
+        ${sevRows.length ? sevRows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.m}</td><td>${r.c}</td><td style="color:${r.m>r.c?'#B23A3A':r.m<r.c?'#2E7D5B':'#777'};">${r.m>r.c?'▲':r.m<r.c?'▼':'■'} ${Math.abs(r.m-r.c)}</td></tr>`).join('') : '<tr><td colspan="4" class="rp-none">자료가 없습니다</td></tr>'}
+      </tbody></table>
+    </div>`;
+}
+function renderIncAnalysis(){
+  const box = document.getElementById('incAnaBody'); if(!box) return;
+  const thisYear = new Date().getFullYear();
+  const y = Number(State.filters.incAnaYear) || thisYear;
+  box.innerHTML = incAnalysisHtml(y);
+  const sel = document.getElementById('incAnaYear');
+  if(sel) sel.addEventListener('change', ()=>{ State.filters.incAnaYear = sel.value; renderIncAnalysis(); });
+}
+
 function renderIncidentTab(){
   const el = document.getElementById('incidentPane');
   if(!el) return;
@@ -5153,6 +5206,10 @@ function renderIncidentTab(){
   }
   const yearFilter = State.filters.incidentsYear;
   el.innerHTML = `
+    ${isManager ? `<details id="incAna" ${State.filters.incAnaOpen?'open':''} style="margin-bottom:12px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg-card,#fff);">
+      <summary style="cursor:pointer;font-weight:800;font-size:14px;">📊 사고 분석 · 전년 대비</summary>
+      <div id="incAnaBody" style="margin-top:8px;"></div>
+    </details>` : ''}
     <div class="toolbar" style="flex-wrap:wrap;row-gap:8px;">
       <div class="tabs" id="incTabs">
         ${['전체','접수','조사중','완료'].map(s=>`<button class="tab ${filter===s?'active':''}" data-s="${s}">${s==='전체'?t('tab_all'):statusLabel(s)}</button>`).join('')}
@@ -5186,6 +5243,7 @@ function renderIncidentTab(){
       <tbody id="incBody"></tbody>
     </table></div>
   `;
+  if(isManager){ const dt = document.getElementById('incAna'); if(dt){ dt.addEventListener('toggle', ()=>{ State.filters.incAnaOpen = dt.open; if(dt.open) renderIncAnalysis(); }); if(dt.open) renderIncAnalysis(); } }
   el.querySelectorAll('#incTabs .tab').forEach(t=>t.addEventListener('click', ()=>{
     State.filters.incidents = t.dataset.s; renderIncidents();
   }));
@@ -8127,6 +8185,7 @@ function renderNotices(){
     openContactModal();
   });
 
+  if(canSeeNoticeViews()) ensurePathsSubscribed([PATHS.noticeViews]);
   renderNoticeList();
 
   renderContactGrid();
@@ -8152,12 +8211,13 @@ function renderNoticeList(){
   const notices = objToArr(DataStore.get(PATHS.notices)).sort((a,b)=> (b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||0)-(a.createdAt||0));
   const list = document.getElementById('noticeList');
   list.innerHTML = notices.length ? `<div class="table-wrap"><table>
-    <thead><tr><th>${t('th_content')||'제목'}</th><th class="tight">${t('th_date')}</th>${State.mode==='admin'?`<th class="tight">${t('btn_manage_col')}</th>`:''}</tr></thead>
+    <thead><tr><th>${t('th_content')||'제목'}</th><th class="tight">${t('th_date')}</th>${canSeeNoticeViews()?'<th class="tight">조회</th>':''}${State.mode==='admin'?`<th class="tight">${t('btn_manage_col')}</th>`:''}</tr></thead>
     <tbody>
       ${notices.map(n=>`
         <tr>
           <td data-view-n="${n.id}" style="cursor:pointer;">${n.pinned?icon('pin',14):''} ${newBadge(n, PATHS.notices)}${esc(n.title)}</td>
           <td class="tight mono">${fmtDate(n.createdAt)}</td>
+          ${canSeeNoticeViews()?`<td class="tight mono">👁 ${noticeViewStats(n.id).total}</td>`:''}
           ${State.mode==='admin'?`<td class="tight row-btns"><button class="btn btn-sm" data-edit-n="${n.id}">${t('btn_edit')}</button><button class="btn btn-sm" data-del-n="${n.id}">${t('btn_delete')}</button></td>`:''}
         </tr>
       `).join('')}
@@ -8219,10 +8279,29 @@ function renderContactGrid(){
   }));
 }
 
+// 공지 조회수: 열람한 기기(로그인 uid)당 1건. 마스터·안전환경부만 숫자·구분별 현황을 볼 수 있음
+const _noticeViewSent = new Set();
+function canSeeNoticeViews(){ return State.mode==='admin' || (State.mode==='dept' && typeof isSafetyDept==='function' && isSafetyDept()); }
+function noticeViewerLabel(){ return State.mode==='admin' ? '마스터' : State.mode==='dept' ? (State.dept||'부서') : State.mode==='partner' ? '외주업체' : '일반(근로자)'; }
+function noticeRecordView(id){
+  try{
+    if(!db || !id || _noticeViewSent.has(id)) return;
+    const u = firebase.auth().currentUser; if(!u) return;
+    _noticeViewSent.add(id);
+    db.ref(PATHS.noticeViews+'/'+id+'/'+u.uid).set({ at: firebase.database.ServerValue.TIMESTAMP, who: noticeViewerLabel() }).catch(()=>{});
+  }catch(e){ /* 조회 기록 실패는 무시 */ }
+}
+function noticeViewStats(id){
+  const rec = (DataStore.get(PATHS.noticeViews)||{})[id] || {};
+  const arr = Object.values(rec).filter(x=>x && typeof x==='object');
+  const by = {}; arr.forEach(x=>{ const k = x.who||'기타'; by[k] = by[k] || { n:0, last:0 }; by[k].n++; by[k].last = Math.max(by[k].last, Number(x.at)||0); });
+  return { total: arr.length, by };
+}
 function openNoticeDetail(id){
   const raw = DataStore.get(PATHS.notices)[id];
   if(!raw) return;
   markRead(PATHS.notices, id);
+  noticeRecordView(id);
   const n = Object.assign({id}, raw);
   renderNotices();
   renderNav();
@@ -8232,6 +8311,11 @@ function openNoticeDetail(id){
       <div class="notice-content">${n.content||''}</div>
       ${noticeFilesHtml(n)}
       <p class="hint" style="margin-top:12px;">${esc(n.author||'안전환경부')} · ${fmtDate(n.createdAt)}</p>
+      ${canSeeNoticeViews() ? (()=>{ const v = noticeViewStats(id); const rows = Object.entries(v.by).sort((a,b)=>b[1].n-a[1].n);
+        return `<div style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg-soft,#F6F8FA);">
+          <div style="font-weight:700;font-size:13px;margin-bottom:6px;">👁 조회 ${v.total}명 <span class="hint" style="font-weight:400;">(열람한 기기 기준 · 같은 기기는 1회)</span></div>
+          ${rows.length ? `<table style="width:100%;font-size:12px;"><thead><tr><th style="text-align:left;">구분</th><th style="text-align:right;">기기 수</th><th style="text-align:right;">최근 열람</th></tr></thead><tbody>${rows.map(([k,x])=>`<tr><td>${esc(k)}</td><td style="text-align:right;">${x.n}</td><td style="text-align:right;">${x.last ? fmtDate(x.last) : '-'}</td></tr>`).join('')}</tbody></table>` : '<div class="hint">아직 조회 기록이 없습니다 (이 기능 적용 이후 열람분부터 집계)</div>'}
+        </div>`; })() : ''}
     </div>
     <div class="modal-foot"><button class="btn" data-close>${t('btn_close')}</button></div>
   `);
