@@ -2279,7 +2279,7 @@ function rpMaskName(n){
   if(n.length===2) return n[0]+'○';
   return n[0] + '○'.repeat(n.length-2) + n[n.length-1];
 }
-function rpSvgBarsYear(cur, prev, selMonth, year){
+function rpSvgBarsYear(cur, prev, selMonth, year, selLabel){
   const W=300,H=180,ml=22,mr=8,mt=22,mb=24, iw=W-ml-mr, ih=H-mt-mb;
   const mx = Math.max(1, ...cur, ...prev);
   const nice = mx<=4 ? mx : Math.ceil(mx/ (mx>12?4:2))*(mx>12?4:2);
@@ -2300,7 +2300,7 @@ function rpSvgBarsYear(cur, prev, selMonth, year){
   const pts = prev.map((v,i)=> `${(ml+step*(i+0.5)).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
   g += `<polyline points="${pts}" fill="none" stroke="${RP_C.prev}" stroke-width="1.6" stroke-dasharray="3 2"/>` + prev.map((v,i)=>`<circle cx="${(ml+step*(i+0.5)).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" fill="#fff" stroke="${RP_C.prev}" stroke-width="1.3"/>`).join('');
   const lg = `<rect x="${ml}" y="4" width="8" height="8" fill="${RP_C.mid}" rx="1"/><text x="${ml+11}" y="11" font-size="8.5" fill="${RP_C.txt}">${year}년</text>
-    <rect x="${ml+52}" y="4" width="8" height="8" fill="${RP_C.cur}" rx="1"/><text x="${ml+63}" y="11" font-size="8.5" fill="${RP_C.txt}">선택월</text>
+    <rect x="${ml+52}" y="4" width="8" height="8" fill="${RP_C.cur}" rx="1"/><text x="${ml+63}" y="11" font-size="8.5" fill="${RP_C.txt}">${selLabel||'선택월'}</text>
     <line x1="${ml+108}" x2="${ml+122}" y1="8" y2="8" stroke="${RP_C.prev}" stroke-width="1.6" stroke-dasharray="3 2"/><circle cx="${ml+115}" cy="8" r="2.2" fill="#fff" stroke="${RP_C.prev}" stroke-width="1.3"/><text x="${ml+126}" y="11" font-size="8.5" fill="${RP_C.txt}">${year-1}년</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;font-family:inherit">${lg}${g}</svg>`;
 }
@@ -5144,41 +5144,52 @@ function incAnalysisHtml(year){
   const incs = objToArr(DataStore.get(PATHS.incidents)).filter(i=>i.datetime && !isNaN(new Date(i.datetime)));
   const now = new Date(), thisYear = now.getFullYear();
   const M = (year===thisYear) ? now.getMonth()+1 : 12;       // 비교 기간: 1월 ~ M월
-  const pad = n=>String(n).padStart(2,'0');
   const inY = (i,y)=> new Date(i.datetime).getFullYear()===y;
   const monthOf = i=> new Date(i.datetime).getMonth()+1;
   const cur = incs.filter(i=>inY(i,year)), prv = incs.filter(i=>inY(i,year-1));
-  const upto = arr=> arr.filter(i=> monthOf(i)<=M);
-  const curP = upto(cur), prvP = upto(prv);
+  const curP = cur.filter(i=>monthOf(i)<=M), prvP = prv.filter(i=>monthOf(i)<=M);
   const byMonth = arr=> Array.from({length:12},(_,k)=> arr.filter(i=>monthOf(i)===k+1).length);
-  const cnt = (a,f)=> a.filter(f).length, leave = a=> a.reduce((s,i)=>s+(Number(i.leaveDays)||0),0);
-  const pct = (c,p)=> p===0 ? (c===0 ? '변동 없음' : '전년 0건') : `${c>=p?'+':''}${Math.round((c-p)/p*100)}%`;
-  const card = (title,c,p,unit)=>{ const d=c-p; const col = d>0?'#B23A3A':d<0?'#2E7D5B':'#777'; return `<div class="rp-card"><div class="rp-ct">${title}</div><div class="rp-cv"><div class="rp-cm"><b>${c}</b><span>${unit}</span><i>${year}년</i></div><div class="rp-cc"><b>${p}</b><span>${unit}</span><i>${year-1}년</i></div></div><div class="rp-cd" style="color:${col};">${d>0?'▲':d<0?'▼':'■'} ${Math.abs(d)}${unit} (${pct(c,p)})</div></div>`; };
-  const group = (keyFn,limit)=>{ const mp={}; curP.forEach(i=>{ const k=keyFn(i)||'기타'; (mp[k]=mp[k]||{m:0,c:0}).m++; }); prvP.forEach(i=>{ const k=keyFn(i)||'기타'; (mp[k]=mp[k]||{m:0,c:0}).c++; });
-    let rows = Object.entries(mp).map(([label,v])=>({label,m:v.m,c:v.c})).sort((a,b)=>(b.m+b.c)-(a.m+a.c)||b.m-a.m);
-    if(rows.length>limit){ const rest=rows.slice(limit-1); rows = rows.slice(0,limit-1).concat([{label:'그 외',m:rest.reduce((s,r)=>s+r.m,0),c:rest.reduce((s,r)=>s+r.c,0)}]); } return rows; };
-  const typeRows = group(i=>i.accidentType||i.type, 6), procRows = group(i=>i.process, 6), sevRows = group(i=>i.injurySeverity, 8);
+  const leave = a=> a.reduce((s,i)=>s+(Number(i.leaveDays)||0),0);   // 전체 재해(산재 여부와 관계없이) 휴업일 합계
+  const allLeave = leave(incs);
+  const tile = (title, c, p, unit, sub)=>{
+    const d = c-p, col = d>0?'#C0392B':d<0?'#1E8449':'#888', arrow = d>0?'▲':d<0?'▼':'―';
+    const rate = p>0 ? ` (${d>0?'+':''}${Math.round(d/p*100)}%)` : '';
+    return `<div class="ia-tile"><div class="ia-t">${title}</div><div class="ia-v">${c}<span>${unit}</span></div>
+      <div class="ia-d" style="color:${col};">${arrow} 전년 대비 ${d>0?'+':''}${d}${unit}${rate}</div>
+      <div class="ia-s">${year-1}년 같은 기간 ${p}${unit}${sub?` · ${sub}`:''}</div></div>`;
+  };
+  const top = keyFn=>{ const mp={}; curP.forEach(i=>{ const k=keyFn(i)||'기타'; mp[k]=(mp[k]||0)+1; }); const e=Object.entries(mp).sort((a,b)=>b[1]-a[1])[0]; return e ? `${esc(e[0])} <b>${e[1]}건</b>` : '-'; };
   const years = Array.from(new Set(incs.map(i=>new Date(i.datetime).getFullYear()).concat([thisYear]))).sort((a,b)=>b-a);
-  return `<style>${PERIODIC_REPORT_CSS}</style>
-    <div class="rp" style="padding:4px 2px;">
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
-        <label style="font-weight:700;font-size:13px;">기준 연도 <select id="incAnaYear" class="btn btn-sm" style="font-weight:700;">${years.map(y=>`<option value="${y}" ${y===year?'selected':''}>${y}년</option>`).join('')}</select></label>
-        <span class="hint">${year}년 1~${M}월 vs ${year-1}년 1~${M}월 (같은 기간 비교)</span>
+  return `<style>
+      .ia-wrap{font-size:13px;} .ia-top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
+      .ia-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px;} @media(max-width:700px){.ia-tiles{grid-template-columns:1fr;}}
+      .ia-tile{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:var(--bg-card,#fff);}
+      .ia-t{font-size:12px;color:var(--ink-soft);font-weight:700;} .ia-v{font-size:32px;font-weight:800;line-height:1.15;color:#1F3A5F;margin:2px 0;} .ia-v span{font-size:14px;font-weight:600;color:var(--ink-soft);margin-left:3px;}
+      .ia-d{font-size:13px;font-weight:800;} .ia-s{font-size:11.5px;color:var(--ink-soft);margin-top:2px;}
+      .ia-row{display:grid;grid-template-columns:2fr 1fr;gap:10px;} @media(max-width:700px){.ia-row{grid-template-columns:1fr;}}
+      .ia-box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg-card,#fff);} .ia-bt{font-size:12.5px;font-weight:800;color:#1F3A5F;margin-bottom:4px;}
+      .ia-box svg{max-height:230px;}
+      .ia-li{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px;} .ia-li:last-child{border-bottom:0;} .ia-li i{font-style:normal;color:var(--ink-soft);}
+    </style>
+    <div class="ia-wrap">
+      <div class="ia-top">
+        <select id="incAnaYear" class="btn btn-sm" style="font-weight:700;">${years.map(y=>`<option value="${y}" ${y===year?'selected':''}>${y}년</option>`).join('')}</select>
+        <span class="hint">${year}년 1~${M}월 · ${year-1}년 같은 기간과 비교</span>
       </div>
-      <div class="rp-cards" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px;">
-        ${card('사고접수', curP.length, prvP.length, '건')}
-        ${card('산재 처리', cnt(curP,i=>i.isIndustrialAccident), cnt(prvP,i=>i.isIndustrialAccident), '건')}
-        ${card('휴업일수', leave(curP), leave(prvP), '일')}
+      <div class="ia-tiles">
+        ${tile('사고 건수', curP.length, prvP.length, '건')}
+        ${tile('총 휴업일 (전체 재해 합계)', leave(curP), leave(prvP), '일', `전 기간 누적 ${allLeave}일`)}
+        ${tile('산재 처리', curP.filter(i=>i.isIndustrialAccident).length, prvP.filter(i=>i.isIndustrialAccident).length, '건')}
       </div>
-      <div class="rp-grid3">
-        <div class="rp-box"><div class="rp-bt">월별 사고접수 추이 <small>(막대 ${year} · 점선 ${year-1})</small></div>${rpSvgBarsYear(byMonth(cur), byMonth(prv), M, year)}</div>
-        <div class="rp-box"><div class="rp-bt">사고 유형별 <small>(${year} vs ${year-1})</small></div>${rpSvgTypes(typeRows, String(year), String(year-1))}</div>
-        <div class="rp-box"><div class="rp-bt">공정별 <small>(${year} vs ${year-1})</small></div>${rpSvgTypes(procRows, String(year), String(year-1))}</div>
+      <div class="ia-row">
+        <div class="ia-box"><div class="ia-bt">월별 사고 건수 <small style="font-weight:400;color:var(--ink-soft);">막대 ${year}년 · 점선 ${year-1}년</small></div>${rpSvgBarsYear(byMonth(cur), byMonth(prv), M, year, '기준월')}</div>
+        <div class="ia-box"><div class="ia-bt">가장 많은 항목 <small style="font-weight:400;color:var(--ink-soft);">(${year}년 1~${M}월)</small></div>
+          <div class="ia-li"><i>사고 유형</i><span>${top(i=>i.accidentType||i.type)}</span></div>
+          <div class="ia-li"><i>공정</i><span>${top(i=>i.process)}</span></div>
+          <div class="ia-li"><i>부상 정도</i><span>${top(i=>i.injurySeverity)}</span></div>
+          <div class="ia-li"><i>사고당 평균 휴업</i><span><b>${curP.length ? (leave(curP)/curP.length).toFixed(1) : '0.0'}일</b></span></div>
+        </div>
       </div>
-      <div class="rp-bt2">부상 정도별 <small>(1~${M}월)</small></div>
-      <table class="rp-t"><thead><tr><th>부상 정도</th><th>${year}년</th><th>${year-1}년</th><th>증감</th></tr></thead><tbody>
-        ${sevRows.length ? sevRows.map(r=>`<tr><td>${esc(r.label)}</td><td>${r.m}</td><td>${r.c}</td><td style="color:${r.m>r.c?'#B23A3A':r.m<r.c?'#2E7D5B':'#777'};">${r.m>r.c?'▲':r.m<r.c?'▼':'■'} ${Math.abs(r.m-r.c)}</td></tr>`).join('') : '<tr><td colspan="4" class="rp-none">자료가 없습니다</td></tr>'}
-      </tbody></table>
     </div>`;
 }
 function renderIncAnalysis(){
