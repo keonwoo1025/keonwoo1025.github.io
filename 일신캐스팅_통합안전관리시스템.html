@@ -2357,7 +2357,7 @@ function periodicReportHtml(ym, showName){
   const one = ()=>1;
   const mInc = metric(incidents, incYm, one);
   const mInd = metric(incidents.filter(i=>i.isIndustrialAccident), incYm, one);
-  const mLeave = metric(incidents, incYm, i=> Number(i.leaveDays)||0);
+  const mLeave = metric(incidents, incYm, i=> incLeaveInfo(i).days);   // 복귀일 미등록 휴업 건은 오늘까지 계산
   const mRkReg = metric(risks, r=>msYm(r.createdAt), one);
   const mRkDone = metric(risks.filter(r=>r.completedDate), r=>String(r.completedDate).slice(0,7), one);
   const mPermit = metric(permits, pmYm, one);
@@ -5149,14 +5149,15 @@ function incAnalysisHtml(year){
   const cur = incs.filter(i=>inY(i,year)), prv = incs.filter(i=>inY(i,year-1));
   const curP = cur.filter(i=>monthOf(i)<=M), prvP = prv.filter(i=>monthOf(i)<=M);
   const byMonth = arr=> Array.from({length:12},(_,k)=> arr.filter(i=>monthOf(i)===k+1).length);
-  const leave = a=> a.reduce((s,i)=>s+(Number(i.leaveDays)||0),0);   // 전체 재해(산재 여부와 관계없이) 휴업일 합계
+  const leave = a=> a.reduce((s,i)=>s+incLeaveInfo(i).days,0);   // 전체 재해(산재 여부와 관계없이) 휴업일 합계 — 복귀일 미등록 휴업 건은 오늘까지 계산
+  const ongoingN = a=> a.filter(i=>incLeaveInfo(i).ongoing).length;
   const allLeave = leave(incs);
-  const tile = (title, c, p, unit, sub)=>{
+  const tile = (title, c, p, unit, sub, sub2)=>{
     const d = c-p, col = d>0?'#C0392B':d<0?'#1E8449':'#888', arrow = d>0?'▲':d<0?'▼':'―';
     const rate = p>0 ? ` (${d>0?'+':''}${Math.round(d/p*100)}%)` : '';
     return `<div class="ia-tile"><div class="ia-t">${title}</div><div class="ia-v">${c}<span>${unit}</span></div>
       <div class="ia-d" style="color:${col};">${arrow} 전년 대비 ${d>0?'+':''}${d}${unit}${rate}</div>
-      <div class="ia-s">${year-1}년 같은 기간 ${p}${unit}${sub?` · ${sub}`:''}</div></div>`;
+      <div class="ia-s">${year-1}년 같은 기간 ${p}${unit}${sub?` · ${sub}`:''}</div>${sub2?`<div class="ia-s" style="color:#B54708;font-weight:700;">${sub2}</div>`:''}</div>`;
   };
   const top = keyFn=>{ const mp={}; curP.forEach(i=>{ const k=keyFn(i)||'기타'; mp[k]=(mp[k]||0)+1; }); const e=Object.entries(mp).sort((a,b)=>b[1]-a[1])[0]; return e ? `${esc(e[0])} <b>${e[1]}건</b>` : '-'; };
   const years = Array.from(new Set(incs.map(i=>new Date(i.datetime).getFullYear()).concat([thisYear]))).sort((a,b)=>b-a);
@@ -5178,7 +5179,7 @@ function incAnalysisHtml(year){
       </div>
       <div class="ia-tiles">
         ${tile('사고 건수', curP.length, prvP.length, '건')}
-        ${tile('총 휴업일 (전체 재해 합계)', leave(curP), leave(prvP), '일', `전 기간 누적 ${allLeave}일`)}
+        ${tile('총 휴업일 (전체 재해 합계)', leave(curP), leave(prvP), '일', `전 기간 누적 ${allLeave}일`, ongoingN(curP) ? `휴업 중 ${ongoingN(curP)}건 포함 (복귀일 미등록, 오늘까지 계산)` : '')}
         ${tile('산재 처리', curP.filter(i=>i.isIndustrialAccident).length, prvP.filter(i=>i.isIndustrialAccident).length, '건')}
       </div>
       <div class="ia-row">
@@ -5186,7 +5187,7 @@ function incAnalysisHtml(year){
         <div class="ia-box"><div class="ia-bt">가장 많은 항목 <small style="font-weight:400;color:var(--ink-soft);">(${year}년 1~${M}월)</small></div>
           <div class="ia-li"><i>사고 유형</i><span>${top(i=>i.accidentType||i.type)}</span></div>
           <div class="ia-li"><i>공정</i><span>${top(i=>i.process)}</span></div>
-          <div class="ia-li"><i>부상 정도</i><span>${top(i=>i.injurySeverity)}</span></div>
+          <div class="ia-li"><i>부상 정도</i><span>${top(i=>i.injurySeverity ? String(t('sev_'+i.injurySeverity)||i.injurySeverity).replace(/\s*\(.*$/,'') : '')}</span></div>
           <div class="ia-li"><i>사고당 평균 휴업</i><span><b>${curP.length ? (leave(curP)/curP.length).toFixed(1) : '0.0'}일</b></span></div>
         </div>
       </div>
@@ -5686,6 +5687,18 @@ function calcLeaveDays(incidentDatetime, returnDate){
   const diffMs = end - new Date(start.getFullYear(),start.getMonth(),start.getDate());
   const days = Math.round(diffMs / (1000*60*60*24));
   return days>=0 ? days : null;
+}
+
+// 휴업일수 집계용: 복귀일이 등록되어 있으면 (복귀일-사고일), 아직 복귀일이 없는 휴업 건(병원치료·장해, 산재)은 '휴업 중'으로 보고 오늘까지의 일수로 계산
+function incLeaveInfo(i){
+  if(!i) return { days:0, ongoing:false };
+  if(i.returnDate){ const d = calcLeaveDays(i.datetime, i.returnDate); return { days: d!=null ? d : (Number(i.leaveDays)||0), ongoing:false }; }
+  if(i.leaveDays!=null && i.leaveDays!=='') return { days: Number(i.leaveDays)||0, ongoing:false };   // 복귀일 없이 일수만 입력된 기존 자료
+  const sev = Number(i.injurySeverity);
+  if(sev===4 || !(sev===2 || sev===3 || i.isIndustrialAccident)) return { days:0, ongoing:false };   // 비치료·사망 등은 휴업 중 계산 대상 아님
+  const n = new Date(), today = `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`;
+  const d = calcLeaveDays(i.datetime, today);
+  return { days: d!=null ? d : 0, ongoing:true };
 }
 
 function openIncidentModal(existing){
