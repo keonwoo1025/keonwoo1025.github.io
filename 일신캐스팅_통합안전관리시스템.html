@@ -56,7 +56,6 @@
      'ㅇㅇㅇ일 무재해' 안내판을 웹 UI로 옮긴 히어로 스탯 패널.
 ========================================================================== */
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css');
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap');
 
 :root{
   --navy-900:#101B33;
@@ -97,7 +96,7 @@ button{font-family:inherit;cursor:pointer;}
 input,select,textarea{font-family:inherit;}
 a{color:inherit;}
 
-.mono{font-family:'JetBrains Mono', ui-monospace, monospace;}
+.mono{font-family:'Manrope','Pretendard',sans-serif;}
 
 /* ---------- App shell ---------- */
 #app{display:flex;min-height:100vh;}
@@ -148,7 +147,7 @@ a{color:inherit;}
 .nav-badge{
   margin-left:auto;font-size:10.5px;font-weight:700;
   background:rgba(255,255,255,.14);padding:1px 7px;border-radius:20px;
-  font-family:'JetBrains Mono',monospace;
+  font-family:'Manrope','Pretendard',sans-serif;
 }
 .nav-item.active .nav-badge{background:rgba(255,255,255,.28);}
 .nav-dot{
@@ -186,7 +185,7 @@ a{color:inherit;}
 .topbar-right{display:flex;align-items:center;gap:10px;}
 .today-chip{
   font-size:12px;color:var(--ink-soft);background:#fff;border:1px solid var(--line);
-  padding:6px 12px;border-radius:20px;font-family:'JetBrains Mono',monospace;font-weight:600;
+  padding:6px 12px;border-radius:20px;font-family:'Manrope','Pretendard',sans-serif;font-weight:600;
 }
 
 .view{padding:18px 32px 40px;}
@@ -251,7 +250,7 @@ a{color:inherit;}
 .kpi.c-danger{border-left-color:var(--danger);}
 .kpi.c-caution{border-left-color:var(--caution);}
 .kpi .k-label{font-size:11.5px;font-weight:700;color:var(--ink-soft);display:flex;align-items:center;gap:6px;}
-.kpi .k-num{font-family:'JetBrains Mono',monospace;font-size:23px;font-weight:700;margin:4px 0 1px;letter-spacing:-.01em;}
+.kpi .k-num{font-family:'Manrope','Pretendard',sans-serif;font-size:23px;font-weight:700;margin:4px 0 1px;letter-spacing:-.01em;}
 .kpi .k-sub{font-size:11px;color:var(--ink-faint);}
 
 /* Signature: 무재해 카운터 보드 */
@@ -272,14 +271,14 @@ a{color:inherit;}
 }
 .zb-eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px rgba(29,164,111,.25);}
 .zb-num{
-  font-family:'JetBrains Mono',monospace;font-size:64px;font-weight:700;line-height:1;
+  font-family:'Manrope','Pretendard',sans-serif;font-size:64px;font-weight:700;line-height:1;
   letter-spacing:-.02em;
 }
 .zb-num span{font-size:22px;font-weight:700;margin-left:8px;color:#B7C0D6;}
 .zb-desc{font-size:13px;color:#AEB9D2;margin-top:8px;max-width:360px;}
 .zb-right{display:flex;gap:26px;position:relative;z-index:1;}
 .zb-stat{text-align:right;}
-.zb-stat .n{font-family:'JetBrains Mono',monospace;font-size:24px;font-weight:700;}
+.zb-stat .n{font-family:'Manrope','Pretendard',sans-serif;font-size:24px;font-weight:700;}
 .zb-stat .l{font-size:11px;color:#8C99B8;margin-top:2px;}
 @media(max-width:820px){.zeroboard{flex-direction:column;align-items:flex-start;}.zb-right{align-self:stretch;justify-content:space-between;}}
 
@@ -314,7 +313,7 @@ a{color:inherit;}
 .mini-row{padding:7px 14px;border-bottom:1px solid #EEF1F5;display:flex;align-items:center;gap:10px;font-size:12px;}
 .mini-row:last-child{border-bottom:none;}
 .mini-row .mr-title{flex:1;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.mini-row .mr-meta{font-size:11px;color:var(--ink-faint);font-family:'JetBrains Mono',monospace;}
+.mini-row .mr-meta{font-size:11px;color:var(--ink-faint);font-family:'Manrope','Pretendard',sans-serif;}
 .empty{padding:30px 18px;text-align:center;color:var(--ink-faint);font-size:13px;}
 .empty .big{font-size:26px;display:block;margin-bottom:6px;}
 
@@ -426,7 +425,7 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
 .notice-item p{margin:0;font-size:13px;color:var(--ink-soft);white-space:pre-wrap;}
 .notice-content{margin:0;font-size:13px;color:var(--ink-soft);line-height:1.6;word-break:break-word;}
 .notice-content b,.notice-content strong{color:var(--ink);}
-.notice-meta{font-size:11.5px;color:var(--ink-faint);margin-top:8px;font-family:'JetBrains Mono',monospace;}
+.notice-meta{font-size:11.5px;color:var(--ink-faint);margin-top:8px;font-family:'Manrope','Pretendard',sans-serif;}
 
 .contact-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;}
 @media(max-width:900px){.contact-grid{grid-template-columns:repeat(2,1fr);}}
@@ -434,19 +433,19 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
 .contact-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:#fff;}
 .contact-card .c-role{font-size:11px;font-weight:800;color:var(--safety);letter-spacing:.03em;}
 .contact-card .c-name{font-size:14.5px;font-weight:800;margin:4px 0 2px;}
-.contact-card .c-phone{font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--ink-soft);}
+.contact-card .c-phone{font-family:'Manrope','Pretendard',sans-serif;font-size:13px;color:var(--ink-soft);}
 
 /* ---------- Risk matrix chip ---------- */
 .risk-chip{
   display:inline-flex;align-items:center;justify-content:center;
   width:34px;height:26px;border-radius:6px;font-weight:800;font-size:12.5px;
-  font-family:'JetBrains Mono',monospace;color:#fff;
+  font-family:'Manrope','Pretendard',sans-serif;color:#fff;
 }
 .risk-level-badge{
   display:inline-flex;flex-direction:column;align-items:center;justify-content:center;
   min-width:50px;padding:3px 5px;border-radius:8px;color:#fff;line-height:1.15;
 }
-.risk-level-badge .rlb-score{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:800;}
+.risk-level-badge .rlb-score{font-family:'Manrope','Pretendard',sans-serif;font-size:14px;font-weight:800;}
 .risk-level-badge .rlb-action{font-size:9px;font-weight:700;white-space:nowrap;}
 .risk-1{background:var(--ok);}
 .risk-2{background:#2D7DD2;}
@@ -479,7 +478,7 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
 .gc-body{padding:12px 14px;}
 .gc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px;}
 .gc-hazard{font-size:12.5px;color:var(--ink-soft);margin-bottom:8px;line-height:1.5;}
-.gc-score{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:800;color:var(--ink);}
+.gc-score{font-family:'Manrope','Pretendard',sans-serif;font-size:15px;font-weight:800;color:var(--ink);}
 
 /* ---------- Login gate ---------- */
 .gate{
@@ -717,6 +716,62 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
   .d2-head h1{font-size:18px;}
   .d2-num{font-size:30px;}
 }
+
+/* 1. 검색창 — 납작하게 눌리던 문제 */
+input.searchbox{height:36px;min-width:220px;padding:0 12px 0 34px;border:1px solid var(--line);border-radius:9px;
+  background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238A939A' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-3.5-3.5'/%3E%3C/svg%3E") no-repeat 11px center/16px;font-size:13px;color:var(--ink);}
+input.searchbox:focus{outline:none;border-color:var(--safety);box-shadow:0 0 0 3px var(--safety-dim);}
+div.searchbox{min-height:36px;border-radius:9px;}
+@media(max-width:620px){ input.searchbox{width:100%;max-width:none !important;} }
+
+/* 2. 표의 빈 칸('-')은 흐리게 — 날짜·상태 같은 실제 값이 먼저 눈에 들어오게 */
+td.td-empty{color:#C4CAD0 !important;}
+
+/* 3. 이모지 → 선 아이콘 */
+.ei{display:inline-flex;width:1.1em;height:1.1em;vertical-align:-.18em;flex:none;}
+.ei svg{width:100%;height:100%;}
+.ei-dot{display:inline-block;width:.55em;height:.55em;border-radius:50%;vertical-align:.08em;margin:0 .1em;}
+
+/* 4. 숫자는 자릿수가 세로로 맞게 */
+body{font-variant-numeric:tabular-nums;}
+.today-chip{font-weight:700;}
+
+/* 5. 통계·3정5S 숫자 카드 — 대시보드 카드와 같은 모양 */
+.kpi{border-left:1px solid var(--line);border-radius:14px;padding:14px 16px 13px;}
+.kpi .k-label{font-size:12px;color:#3A4248;}
+.kpi .k-label::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:#8A939A;}
+.kpi.c-safety .k-label::before{background:var(--safety);}
+.kpi.c-ok .k-label::before{background:var(--ok);}
+.kpi.c-danger .k-label::before{background:var(--danger);}
+.kpi.c-caution .k-label::before{background:#F59E0B;}
+.kpi .k-num{font-family:'Manrope','Pretendard',sans-serif;font-size:28px;font-weight:800;letter-spacing:-.02em;margin:6px 0 2px;}
+.kpi .k-sub{font-size:11.5px;color:var(--ink-soft);}
+
+/* 6. 로그인 화면 */
+.gate{background:radial-gradient(120% 120% at 20% 0%,#2A2F34 0%,#15181B 55%);}
+.gate-card{border-radius:20px;}
+.gate-card .tag{display:none;}
+.gate-logo{width:56px;height:56px;border-radius:14px;background:#fff;border:1px solid var(--line);padding:7px;
+  margin-bottom:16px;box-shadow:0 6px 16px rgba(21,24,27,.1);}
+.gate-logo img{width:100%;height:100%;object-fit:contain;display:block;}
+.gate-card h2{font-size:21px;}
+
+/* 7. 메뉴 화면 위쪽 제목 띠를 낮게 */
+@media(min-width:881px){
+  .topbar{padding:12px 32px;}
+  .topbar h2{font-size:18px;}
+  .topbar .sub{margin-top:1px;font-size:12px;}
+  .view{padding-top:16px;}
+}
+
+/* 9. TBM 실시일지 제목 띠를 가볍게 */
+.tbm-form-card{border:1px solid var(--line);border-radius:14px;}
+.tbm-form-title{background:#F7F8F9;color:var(--ink);border-bottom:1px solid var(--line);font-size:15px;letter-spacing:2px;padding:12px;}
+
+/* 10. 빈 화면 안내 모양 통일 */
+.empty{padding:36px 18px;color:var(--ink-soft);font-size:13px;}
+.empty .big{width:46px;height:46px;border-radius:13px;background:#F0F2F4;color:#8A939A;display:flex;align-items:center;
+  justify-content:center;margin:0 auto 10px;font-size:20px;}
 @media (prefers-reduced-motion: reduce){
   .view-enter,.d2-ic.pulse{animation:none;}
   .d2-tile,.nav-item,.mini-row{transition:none;}
@@ -731,6 +786,7 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
 ========================================================== -->
 <div class="gate" id="gate">
   <div class="gate-card">
+    <div class="gate-logo"><img id="gateLogoImg" alt="일신캐스팅 로고"></div>
     <span class="tag" data-i18n="gate_tag">ILSHIN CASTING · SAFETY</span>
     <h2 data-i18n="gate_title">통합 안전관리 시스템</h2>
     <p data-i18n="gate_desc">안전환경부 · 사고예방 및 현장관리 통합 플랫폼</p>
@@ -7032,13 +7088,13 @@ function renderContractors(){
       </div>` : ''}
     </div>
 
-    <div class="section-title"><span class="n">01</span> ${t('contractors_list_title')}</div>
+    <div class="section-title">${t('contractors_list_title')}</div>
     <div class="table-wrap"><table>
       <thead><tr><th>${t('th_company')}</th>${isAdmin?`<th>${t('th_type')}</th><th>담당자</th><th>${t('th_role')}</th><th>${t('th_contact')}</th><th class="tight">${t('btn_manage_col')}</th>`:''}</tr></thead>
       <tbody id="contractorBody"></tbody>
     </table></div>
 
-    <div class="section-title"><span class="n">02</span> ${t('contractors_records_title')} ${patrolOverdue?`<span class="badge b-danger" style="margin-left:8px;">🔴 오늘 순회점검 미입력</span>`:''}</div>
+    <div class="section-title">${t('contractors_records_title')} ${patrolOverdue?`<span class="badge b-danger" style="margin-left:8px;">🔴 오늘 순회점검 미입력</span>`:''}</div>
     <div class="toolbar" style="margin-bottom:10px;">
       <div class="tabs" id="contractorTabs" style="flex-wrap:wrap;margin-bottom:0;">
         <button class="tab ${activeTab==='all'?'active':''}" data-tab="all">${t('opt_all_notapplicable')}</button>
@@ -13012,6 +13068,110 @@ if('serviceWorker' in navigator){
     });
   });
 }
+</script>
+<script>
+/* ============================================================
+   화면 꾸밈 (2026.12 리디자인) — 데이터·기능에는 손대지 않고 보이는 모양만 바꿈
+   · 화면 곳곳의 이모지(📊🔒📋…)를 같은 모양의 선 아이콘으로 바꿔 표시
+   · 표에서 값이 없는 칸('-')을 흐리게
+   · 입력칸·편집기·공지 본문처럼 사용자가 쓴 글은 건드리지 않음
+============================================================= */
+(function(){
+  const logo = document.querySelector('.brand-logo img');
+  const gateLogo = document.getElementById('gateLogoImg');
+  if(logo && gateLogo) gateLogo.src = logo.src;
+
+  const P = {
+    '📥':['M12 4v11M7 10l5 5 5-5M4 20h16'], '📤':['M12 20V9M7 14l5-5 5 5M4 4h16'],
+    '🔕':['M18 8a6 6 0 0 0-9.3-5M6 8v5l-2 3h13M10 20a2 2 0 0 0 4 0M3 3l18 18'],
+    '🔔':['M6 8a6 6 0 0 1 12 0v5l2 3H4l2-3zM10 20a2 2 0 0 0 4 0'],
+    '☎':['M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2z'],
+    '📋':['M9 3h6v4H9zM7 5H5v16h14V5h-2M9 12h6M9 16h4'], '☑':['M4 4h16v16H4zM8 12l3 3 5-6'],
+    '📊':['M5 20V11M12 20V5M19 20v-8M3 20h18'], '🔒':['M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4'],
+    '👁':['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z'],
+    '✅':['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12l3 3 5-6','#16A34A'],
+    '📈':['M3 17l6-6 4 4 8-8M15 7h6v6'],
+    '🧪':['M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3M7.5 15h9'],
+    '📎':['M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L14 7'],
+    '👥':['M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20a6 6 0 0 1 12 0M17 11a2.5 2.5 0 1 0 0-5M21 20a5 5 0 0 0-4-4.9'],
+    '🔥':['M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-6 2 1 3 3 3 3 0-4 1-6 1-8z','#EA580C'],
+    '🌐':['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'],
+    '📲':['M7 2h10v20H7zM12 7v7M9 11l3 3 3-3M11 18h2'],
+    '📷':['M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z'],
+    '🚨':['M6 18v-5a6 6 0 0 1 12 0v5M4 18h16v3H4zM12 2v2','#DC2626'],
+    '🔺':['M12 5l8 14H4z','#DC2626'],
+    '🖨':['M7 9V3h10v6M5 17H3V9h18v8h-2M7 14h10v7H7z'],
+    '💾':['M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7'],
+    '🔗':['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+    '📢':['M3 10v4h4l6 4V6L7 10zM17 9a4 4 0 0 1 0 6'],
+    '📌':['M12 2a5 5 0 0 0-5 5c0 3.5 5 11 5 11s5-7.5 5-11a5 5 0 0 0-5-5zM12 8.5v.01'],
+    '💬':['M4 5h16v11H9l-5 4z'], '🧹':['M14 3l-4 9M6 13h10l2 8H4z'],
+    '🗂':['M3 6h6l2 2h10v11H3z'],
+    '🎯':['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01'],
+    '🗑':['M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13'],
+    '🧮':['M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01'],
+    '📦':['M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10'],
+    '🔁':['M17 2l3 3-3 3M4 11V9a4 4 0 0 1 4-4h16M7 22l-3-3 3-3M20 13v2a4 4 0 0 1-4 4H4'],
+    '🏭':['M3 21V10l6 4V10l6 4V6h6v15zM3 21h18'],
+    '⚠':['M12 3.5 2.5 20h19zM12 10v4M12 17v.5','#D97706'],
+  };
+  const DOTS = { '🔴':'#DC2626', '🔸':'#EA580C', '🔹':'#2563EB' };
+  const keys = Object.keys(P).concat(Object.keys(DOTS));
+  const RE = new RegExp('(' + keys.map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|') + ')\uFE0F?', 'g');
+  const SKIP = 'textarea,script,style,option,select,input,[contenteditable],.notice-content,.record-detail-row';
+
+  function makeIcon(ch){
+    const span = document.createElement('span');
+    if(DOTS[ch]){ span.className = 'ei-dot'; span.style.background = DOTS[ch]; return span; }
+    const [d, color] = P[ch];
+    span.className = 'ei';
+    if(color) span.style.color = color;
+    span.setAttribute('aria-hidden','true');
+    span.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+    return span;
+  }
+  function swapText(node){
+    const text = node.nodeValue;
+    RE.lastIndex = 0;
+    if(!RE.test(text)) return;
+    const p = node.parentElement;
+    if(!p || p.closest(SKIP)) return;
+    RE.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0, m;
+    while((m = RE.exec(text))){
+      if(m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+      frag.appendChild(makeIcon(m[1]));
+      last = m.index + m[0].length;
+    }
+    if(last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+    node.replaceWith(frag);
+  }
+  function decorate(root){
+    if(!root) return;
+    if(root.nodeType === 3){ swapText(root); return; }
+    if(root.nodeType !== 1 || root.closest && root.closest('script,style')) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    while(walker.nextNode()){ RE.lastIndex = 0; if(RE.test(walker.currentNode.nodeValue)) hits.push(walker.currentNode); }
+    hits.forEach(swapText);
+    const tds = root.tagName === 'TD' ? [root] : root.querySelectorAll('td');
+    tds.forEach(td=>{
+      const v = td.textContent.trim();
+      td.classList.toggle('td-empty', v==='-' || v==='–' || v==='—');
+    });
+  }
+  let queue = new Set(), scheduled = false;
+  const flush = ()=>{ scheduled = false; const q = queue; queue = new Set(); q.forEach(n=>{ if(n.isConnected) decorate(n); }); };
+  new MutationObserver(list=>{
+    list.forEach(m=>{
+      if(m.type === 'characterData') queue.add(m.target);
+      else m.addedNodes.forEach(n=> queue.add(n));
+    });
+    if(!scheduled){ scheduled = true; requestAnimationFrame(flush); }
+  }).observe(document.body, { childList:true, subtree:true, characterData:true });
+  decorate(document.body);
+})();
 </script>
 </body>
 </html>
