@@ -9,7 +9,7 @@
   PWA (홈 화면 설치용 앱 설정)
 ============================================================= -->
 <link rel="manifest" href="./manifest.json">
-<meta name="theme-color" content="#101B33">
+<meta name="theme-color" content="#15181B">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="apple-touch-icon" href="./apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,6 +30,8 @@
 <script src="https://cdn.jsdelivr.net/npm/docxtemplater@3.44.0/build/docxtemplater.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.min.js"></script>
 
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
 /* ==========================================================================
    토큰 시스템
@@ -567,6 +569,159 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
   .modal-foot{flex-direction:column-reverse;align-items:stretch;}
   .modal-foot .btn{justify-content:center;width:100%;}
 }
+
+/* ==========================================================================
+   2026.12 리디자인 — 주철 그레이 + 안전표지 색
+   · 기존 규칙은 그대로 두고 아래에서 덮어씀 (문제 생기면 이 블록만 지우면 원래 모습)
+========================================================================== */
+:root{
+  --navy-900:#15181B;
+  --navy-800:#1E2226;
+  --navy-700:#2A2F34;
+  --paper:#F3F4F6;
+  --line:#E6E8EB;
+  --ink:#15181B;
+  --ink-soft:#6B747A;
+  --ink-faint:#8A939A;
+  --safety:#EA580C;
+  --safety-dim:#FFF1E8;
+  --radius:12px;
+  --shadow:0 1px 2px rgba(21,24,27,.04), 0 4px 14px rgba(21,24,27,.05);
+}
+.btn-primary:hover{background:#C2410C;border-color:#C2410C;}
+
+/* 사이드바 */
+.sidebar{background:#15181B;}
+.brand .tag{display:none;}
+.brand h1{font-size:16px;}
+.brand p{color:#8A939A;}
+.nav{padding:10px 10px 14px;}
+.nav-group-label{font-size:11.5px;font-weight:600;color:#7D868C;padding:12px 12px 5px;}
+.nav-group-label:first-child{padding-top:4px;}
+.nav-item{color:#D3D8DC;font-weight:500;padding:9px 12px;border-radius:9px;
+  transition:background-color .2s ease,color .2s ease,box-shadow .2s ease;}
+.nav-item svg{opacity:1;}
+.nav-item svg *{stroke-width:2;}
+.nav-item:hover{background:rgba(255,255,255,.07);color:#fff;}
+.nav-item.active{background:var(--safety);color:#fff;font-weight:700;box-shadow:0 6px 16px rgba(234,88,12,.32);}
+.nav-badge{font-family:'Manrope',sans-serif;font-weight:800;background:rgba(255,255,255,.12);color:#E4E7E9;}
+.nav-item.active .nav-badge{background:rgba(255,255,255,.28);color:#fff;}
+.sidebar-foot{color:#7D868C;}
+.sidebar-foot .btn{background:rgba(255,255,255,.06);border-color:transparent;color:#D3D8DC;font-weight:600;}
+.sidebar-foot .btn:hover{background:rgba(255,255,255,.12);border-color:transparent;color:#fff;}
+.mode-pill{background:rgba(255,255,255,.05);border-radius:10px;}
+.nav-item{padding:8px 12px;margin-bottom:1px;}
+.sidebar-foot{padding:12px 14px 14px;}
+.sidebar-foot .btn{min-width:0;justify-content:center;font-size:11.5px;padding:6px 8px;overflow:hidden;text-overflow:ellipsis;}
+.sidebar-foot > span[data-i18n="sidebar_foot_storage"]{display:none;} /* 대시보드 하단으로 옮김 */
+
+/* 화면 전환 */
+@keyframes view-in{from{opacity:0;transform:translateY(12px);}}
+.view-enter{animation:view-in .34s cubic-bezier(.2,.8,.2,1);}
+
+/* 대시보드 */
+@media(min-width:881px){ body.on-dash .topbar{display:none;} }
+.d2{display:flex;flex-direction:column;gap:14px;}
+.d2-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;}
+.d2-head h1{margin:0;font-size:22px;font-weight:800;letter-spacing:-.02em;line-height:1.3;}
+.d2-head p{margin:2px 0 0;font-size:13px;color:var(--ink-soft);}
+.d2-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.d2-actions .btn{height:36px;}
+.d2-actions .btn-dark{background:#15181B;border-color:#15181B;color:#fff;}
+.d2-actions .btn-dark:hover{background:#2A2F34;border-color:#2A2F34;}
+.d2-date{height:36px;padding:0 14px;border-radius:18px;background:#fff;border:1px solid var(--line);
+  font-size:13px;font-weight:600;color:#3A4248;display:inline-flex;align-items:center;gap:6px;}
+@media(max-width:880px){ .d2-date{display:none;} }
+
+.d2-hero{display:grid;grid-template-columns:1.25fr repeat(var(--tiles,4),minmax(0,1fr));gap:12px;}
+.d2-sum{background:#15181B;color:#fff;border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;
+  justify-content:space-between;gap:12px;box-shadow:0 10px 28px rgba(21,24,27,.18);min-width:0;}
+.d2-sum-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
+.d2-sum-label{font-size:14px;font-weight:700;color:#D3D8DC;}
+.d2-sum-num{font-family:'Manrope',sans-serif;font-size:34px;font-weight:800;line-height:1;}
+.d2-sum-num small,.d2-num small{font-family:'Pretendard',sans-serif;font-size:14px;font-weight:600;color:#A7B0B6;margin-left:3px;}
+.d2-num small{color:var(--ink-soft);}
+.d2-sum.is-done .d2-sum-num{color:#4ADE80;}
+.d2-seg{display:flex;gap:3px;height:8px;}
+.d2-seg span{border-radius:4px;}
+.d2-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:#A7B0B6;}
+.d2-legend i{display:inline-block;width:7px;height:7px;border-radius:2px;margin-right:5px;vertical-align:1px;}
+
+.d2-tile{font:inherit;color:inherit;text-align:left;background:#fff;border:1px solid var(--line);border-radius:16px;
+  padding:16px 18px;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0;
+  box-shadow:0 1px 2px rgba(21,24,27,.04);cursor:pointer;
+  transition:transform .2s ease,box-shadow .2s ease,background-color .35s ease,border-color .35s ease;}
+.d2-tile:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(21,24,27,.08);}
+.d2-tile:focus-visible{outline:2px solid var(--safety);outline-offset:2px;}
+.d2-tile.is-done{background:#F1FAF4;border-color:#BFE5CC;}
+.d2-tile-top{display:flex;align-items:center;gap:11px;}
+.d2-ic{flex:none;width:44px;height:44px;border-radius:12px;display:block;}
+.d2-ic.pulse{animation:d2-pulse 1.8s ease-out infinite;}
+@keyframes d2-pulse{0%{box-shadow:0 0 0 0 rgba(220,38,38,.45);}70%{box-shadow:0 0 0 9px rgba(220,38,38,0);}100%{box-shadow:0 0 0 0 rgba(220,38,38,0);}}
+.d2-tile-lbl{display:flex;flex-direction:column;gap:4px;min-width:0;}
+.d2-tile-name{font-size:13px;font-weight:700;color:#3A4248;display:flex;align-items:center;gap:5px;flex-wrap:wrap;}
+.d2-chip{align-self:flex-start;font-size:11px;font-weight:700;border-radius:10px;padding:2px 8px;white-space:nowrap;}
+.d2-chip.safety{background:#FFF1E8;color:#C2410C;}
+.d2-chip.caution{background:#FEF7E0;color:#A16207;}
+.d2-chip.danger{background:#FEEFEF;color:#B91C1C;}
+.d2-chip.info{background:#EEF3FA;color:#1D4ED8;}
+.d2-chip.ok{background:#DCF3E4;color:#15803D;}
+.d2-tile-bot{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.d2-num{font-family:'Manrope',sans-serif;font-size:36px;font-weight:800;line-height:1;letter-spacing:-.03em;color:var(--ink);}
+.d2-tile.is-done .d2-num{color:#15803D;}
+.d2-sub{font-size:12px;color:var(--ink-soft);text-align:right;}
+
+.d2-row3{display:grid;grid-template-columns:5fr 4fr 4fr;gap:14px;min-height:0;}
+.d2-row4{display:grid;grid-template-columns:1fr 1fr 2fr;gap:14px;min-height:0;}
+.d2-card{border-radius:16px;display:flex;flex-direction:column;min-height:0;box-shadow:0 1px 2px rgba(21,24,27,.04);}
+.d2-card .lc-head{padding:13px 18px;gap:8px;}
+.d2-card .lc-head h3{font-size:14.5px;font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.d2-card .lc-head > .btn,.d2-card .lc-head > .d2-muted{flex:none;}
+.d2-card .lc-head .btn-ghost{color:var(--ink-soft);font-weight:600;}
+.d2-card .lc-body{max-height:260px;}
+.d2-muted{font-weight:500;font-size:12px;color:var(--ink-faint);margin-left:2px;}
+.d2-chart{position:relative;flex:1;min-height:210px;padding:6px 16px 12px;}
+.d2-empty{height:100%;min-height:120px;box-sizing:border-box;padding:18px 16px;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:12px;text-align:center;font-size:13px;color:var(--ink-soft);}
+.d2-empty p{margin:0;}
+.mini-row{padding:10px 18px;font-size:13px;gap:10px;transition:background-color .15s ease;}
+.mini-row:hover{background:#F7F8F9;}
+.mini-row .mr-meta{font-family:'Manrope',sans-serif;font-weight:600;font-size:11.5px;}
+.mr-chip{flex:none;font-size:11px;font-weight:700;color:#3A4248;background:#F0F2F4;border-radius:6px;padding:2px 8px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.d2-foot{display:flex;flex-wrap:wrap;align-items:center;gap:6px 24px;font-size:12px;color:var(--ink-soft);}
+.d2-foot b{color:var(--ink);font-weight:700;}
+.d2-meter{display:inline-block;width:90px;height:5px;background:#E1E5E8;border-radius:3px;overflow:hidden;vertical-align:middle;margin-left:6px;}
+.d2-meter span{display:block;height:100%;}
+
+/* 넓은 화면: 대시보드를 스크롤 없이 한 화면에 */
+@media(min-width:1100px) and (min-height:760px){
+  body.on-dash #view-dashboard{height:100vh;padding:18px 26px 12px;display:flex;flex-direction:column;}
+  body.on-dash .d2{flex:1;min-height:0;display:grid;grid-template-rows:auto auto minmax(0,1.25fr) minmax(0,1fr) auto;}
+  body.on-dash .d2-card .lc-body{max-height:none;flex:1;min-height:0;}
+  body.on-dash .d2-chart{min-height:0;}
+}
+@media(max-width:1099px){
+  .d2-hero{grid-template-columns:repeat(2,minmax(0,1fr));}
+  .d2-sum{grid-column:1/-1;}
+  .d2-row3{grid-template-columns:1fr 1fr;}
+  .d2-row3 > :last-child{grid-column:1/-1;}
+  .d2-row4{grid-template-columns:1fr 1fr;}
+  .d2-row4 > :last-child{grid-column:1/-1;}
+}
+@media(max-width:620px){
+  .d2-row3,.d2-row4{grid-template-columns:1fr;}
+  .d2-tile{padding:14px;}
+  .d2-tile-top{flex-direction:column;align-items:flex-start;gap:8px;}
+  .d2-tile-bot{flex-direction:column;align-items:flex-start;gap:4px;}
+  .d2-sub{text-align:left;}
+  .d2-head h1{font-size:18px;}
+  .d2-num{font-size:30px;}
+}
+@media (prefers-reduced-motion: reduce){
+  .view-enter,.d2-ic.pulse{animation:none;}
+  .d2-tile,.nav-item,.mini-row{transition:none;}
+  .d2-tile:hover{transform:none;}
+}
 </style>
 </head>
 <body>
@@ -686,6 +841,9 @@ td.tight,th.tight{width:1%;white-space:nowrap;}
 <script>
 if(typeof Chart !== 'undefined' && typeof ChartDataLabels !== 'undefined'){
   Chart.register(ChartDataLabels);
+}
+if(typeof Chart !== 'undefined'){
+  Chart.defaults.font.family = "'Pretendard', system-ui, sans-serif";
 }
 /* ============================================================
    0. Firebase 설정
@@ -1651,6 +1809,20 @@ const TRANSLATIONS = {
   tbm_comments_select_process_hint:{ko:'공정을 선택하면 그 공정의 전달사항을 볼 수 있습니다.',en:'Select a process to see its handover notes.',th:'เลือกกระบวนการเพื่อดูบันทึกการส่งต่อ',id:'Pilih proses untuk melihat catatan serah terimanya.',mn:'Процессыг сонгож дамжуулах тэмдэглэлийг харна уу.'},
   tbm_comments_add_btn:{ko:'등록',en:'Post',th:'โพสต์',id:'Kirim',mn:'Нийтлэх'},
   tbm_comments_empty:{ko:'등록된 전달사항이 없습니다.',en:'No handover notes yet.',th:'ยังไม่มีบันทึกการส่งต่อ',id:'Belum ada catatan serah terima.',mn:'Одоогоор дамжуулах тэмдэглэл алга байна.'},
+  nav_group_field:{ko:'현장 안전',en:'Field Safety',th:'ความปลอดภัยหน้างาน',id:'Keselamatan Lapangan',mn:'Талбайн аюулгүй байдал'},
+  nav_group_comm:{ko:'협력·소통',en:'Collaboration',th:'ความร่วมมือและการสื่อสาร',id:'Kolaborasi',mn:'Хамтын ажиллагаа'},
+  nav_group_record:{ko:'기록',en:'Records',th:'บันทึก',id:'Catatan',mn:'Бүртгэл'},
+  dash_pending_title:{ko:'처리 대기',en:'Pending',th:'รอดำเนินการ',id:'Menunggu',mn:'Хүлээгдэж буй'},
+  dash_status_done:{ko:'처리 완료',en:'All clear',th:'ดำเนินการแล้ว',id:'Selesai',mn:'Шийдвэрлэсэн'},
+  dash_all_clear:{ko:'처리할 항목이 모두 끝났습니다.',en:'Everything has been handled.',th:'ดำเนินการครบทุกรายการแล้ว',id:'Semua item sudah ditangani.',mn:'Бүх зүйл шийдвэрлэгдсэн.'},
+  dash_unit_case:{ko:'건',en:'',th:'',id:'',mn:''},
+  dash_unit_company:{ko:'곳',en:'',th:'',id:'',mn:''},
+  dash_total_n:{ko:'총 {n}건',en:'Total {n}',th:'รวม {n}',id:'Total {n}',mn:'Нийт {n}'},
+  dash_high_total:{ko:'누적 고위험 {n}건',en:'{n} high-risk in total',th:'ความเสี่ยงสูงทั้งหมด {n}',id:'Total {n} risiko tinggi',mn:'Нийт өндөр эрсдэл {n}'},
+  dash_empty_permits:{ko:'이번 주 들어온 작업허가 신청이 없습니다.',en:'No permit requests this week.',th:'สัปดาห์นี้ยังไม่มีคำขอใบอนุญาต',id:'Belum ada permintaan izin minggu ini.',mn:'Энэ долоо хоногт зөвшөөрлийн хүсэлт алга.'},
+  dash_empty_incidents:{ko:'이번 주 접수된 사고가 없습니다.',en:'No incidents reported this week.',th:'สัปดาห์นี้ยังไม่มีการแจ้งอุบัติเหตุ',id:'Belum ada laporan insiden minggu ini.',mn:'Энэ долоо хоногт осол бүртгэгдээгүй.'},
+  dash_empty_list:{ko:'등록된 항목이 없습니다',en:'No items yet',th:'ยังไม่มีรายการ',id:'Belum ada item',mn:'Бүртгэл алга'},
+  dash_this_week:{ko:'(이번 주)',en:'(this week)',th:'(สัปดาห์นี้)',id:'(minggu ini)',mn:'(энэ долоо хоног)'},
 };
 function t(key){
   const entry = TRANSLATIONS[key];
@@ -1966,7 +2138,10 @@ const ICONS = {
   'lightbulb':'<path d="M9 18h6M10 21h4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M12 3a6.5 6.5 0 0 0-3.8 11.8c.5.4.8 1 .8 1.7v.5h6v-.5c0-.7.3-1.3.8-1.7A6.5 6.5 0 0 0 12 3z" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linejoin="round"/>',
   'bug':'<rect x="7" y="8" width="10" height="10" rx="4" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 8V5M9 5.5l1.5 1.5M15 5.5 13.5 7M4 12h3M17 12h3M5 17l2.5-1.8M19 17l-2.5-1.8M5 8l2.2 1.6M19 8l-2.2 1.6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>',
   'trash':'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-  'bar-chart':'<path d="M4 20V10M12 20V4M20 20v-7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 20h20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'
+  'bar-chart':'<path d="M4 20V10M12 20V4M20 20v-7" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M2 20h20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  'calendar':'<path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  'download':'<path d="M12 4v11M7 10l5 5 5-5M4 20h16" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
+  'doc':'<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 13h5M10 17h5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
 };
 function icon(name, size=18){ return `<svg viewBox="0 0 24 24" width="${size}" height="${size}">${ICONS[name]||''}</svg>`; }
 
@@ -1979,14 +2154,32 @@ function renderNav(){
     : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='trash' && (i.id!=='ppe' || isSafetyDept()))
     : State.mode==='user' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='ppe' && i.id!=='trash')
     : NAV_ITEMS; // "통계"는 대시보드 탭만 전체공개, 월별 인원수 입력은 전체관리자 전용(탭에서 갈림) / "3정5S"는 전체관리자·부서관리자 전용
-  nav.innerHTML = items.map(item=>{
+  const itemHtml = item=>{
     const count = navBadgeCount(item.id);
     const isNew = hasNewItems(item.id);
     return `<button class="nav-item ${State.view===item.id?'active':''}" data-view="${item.id}">
       ${icon(item.icon)}<span>${t(item.labelKey)}</span>${isNew?'<span class="nav-dot" title="새 항목 있음"></span>':''}
       ${count!=null?`<span class="nav-badge">${count}</span>`:''}
     </button>`;
-  }).join('');
+  };
+  // 메뉴를 성격별 3묶음으로 나눠 표시 (외주업체 계정은 메뉴가 하나뿐이라 묶음 제목 없이)
+  if(State.mode==='partner'){
+    nav.innerHTML = items.map(itemHtml).join('');
+  }else{
+    const groups = [
+      { key:'nav_group_field',  ids:['dashboard','permits','risks','incidents','tbm','s5s','ppe'] },
+      { key:'nav_group_comm',   ids:['contractors','notices','suggestions','bugs'] },
+      { key:'nav_group_record', ids:['stats','trash'] },
+    ];
+    const grouped = new Set(groups.flatMap(g=>g.ids));
+    const rest = items.filter(i=>!grouped.has(i.id)); // 묶음에 없는 새 메뉴가 생겨도 빠지지 않게 마지막 묶음에 붙임
+    nav.innerHTML = groups.map((g, gi)=>{
+      let list = g.ids.map(id=> items.find(i=>i.id===id)).filter(Boolean);
+      if(gi===groups.length-1) list = list.concat(rest);
+      if(!list.length) return '';
+      return `<div class="nav-group-label">${t(g.key)}</div>` + list.map(itemHtml).join('');
+    }).join('');
+  }
   nav.querySelectorAll('.nav-item').forEach(btn=>{
     btn.addEventListener('click', ()=> switchView(btn.dataset.view));
   });
@@ -2054,8 +2247,19 @@ function switchView(id){
   document.getElementById('pageSub').textContent = t(item.subKey);
   renderNav();
   document.querySelectorAll('.view').forEach(v=> v.hidden = v.id !== 'view-'+id);
+  document.body.classList.toggle('on-dash', isDashboard);
+  playViewEnter(document.getElementById('view-'+id));
   closeMobileSidebar();
   renderCurrentView();
+}
+// 메뉴를 바꿀 때만 화면이 살짝 떠오르며 바뀌는 효과 (데이터 갱신으로 다시 그릴 때는 재생하지 않음)
+function playViewEnter(el){
+  if(!el) return;
+  el.classList.remove('view-enter');
+  void el.offsetWidth; // 같은 화면을 다시 눌러도 효과가 다시 재생되도록 강제 리플로우
+  el.classList.add('view-enter');
+  clearTimeout(el._viewEnterTimer);
+  el._viewEnterTimer = setTimeout(()=> el.classList.remove('view-enter'), 450);
 }
 function renderCurrentView(){
   ({
@@ -2496,7 +2700,7 @@ async function runFullBackupExport(){
   if(!requireAdmin('전체 데이터 백업')) return;
   if(typeof PizZip==='undefined'){ toast('백업 도구를 불러오지 못했습니다'); return; }
   const btn = document.getElementById('backupExportBtn');
-  const origText = btn.textContent;
+  const origText = btn.innerHTML;
   btn.disabled = true;
   try{
     const allData = {};
@@ -2561,7 +2765,7 @@ async function runFullBackupExport(){
     alert('백업 중 오류가 발생했습니다.\n\n[오류 내용]\n' + (err&&err.message?err.message:String(err)));
   }finally{
     btn.disabled = false;
-    btn.textContent = origText;
+    btn.innerHTML = origText;
   }
 }
 
@@ -2623,116 +2827,184 @@ function renderDashboard(){
   const risks = objToArr(DataStore.get(PATHS.risks));
   const incidents = objToArr(DataStore.get(PATHS.incidents));
   const notices = objToArr(DataStore.get(PATHS.notices));
+  const isAdmin = State.mode==='admin';
 
-  const openPermits = permits.filter(p=>p.status==='신청'||p.status==='검토중').length;
-  const openRisks = risks.filter(r=>r.status!=='완료').length;
-  const highRisks = risks.filter(r=>riskLevel(r)>=4).length;
-  const openIncidents = incidents.filter(i=>i.status!=='완료').length;
-  const thisMonthIncidents = incidents.filter(i=> (i.datetime||'').slice(0,7) === todayStr().slice(0,7)).length;
+  const pendingPermitList = permits.filter(p=>p.status==='신청'||p.status==='검토중');
+  const highRiskList = risks.filter(r=>riskLevel(r)>=4);
+  const openHighRiskList = highRiskList.filter(r=>r.status!=='완료'); // 처리(완료)되면 빠짐 → 0건이면 카드가 초록으로
+  const openIncidentList = incidents.filter(i=>i.status!=='완료');
+  const openPermits = pendingPermitList.length;
+  const openHighRisks = openHighRiskList.length;
+  const openIncidents = openIncidentList.length;
+  const totalPending = openPermits + openHighRisks + openIncidents;
+  const contractors = isAdmin ? objToArr(DataStore.get(PATHS.contractors)) : [];
 
   const monthly = computeMonthlyIncidentCounts(incidents, 6);
+  const monthlyTotal = monthly.counts.reduce((a,b)=>a+b,0);
   // 최근 사고접수·작업허가는 오래된 게 계속 남아있지 않도록 이번 주(월요일부터) 등록분만 보여줌
   const weekStart = tbmThisWeekStart();
   const weeklyPermits = permits.filter(p=> (p.startDate||p.createdAt) && new Date(p.startDate||p.createdAt) >= weekStart);
   const weeklyIncidents = incidents.filter(i=> i.datetime && new Date(i.datetime) >= weekStart);
+  const todayText = (document.getElementById('todayChip')||{}).textContent || '';
+  const unit = t('dash_unit_case');
+  const fill = (key, n)=> t(key).replace('{n}', n);
+
+  const newBadgeIf = (arr, path)=> hasNewInList(arr, path) ? '<span class="badge-new">NEW</span>' : '';
+  const tile = o => `
+    <button type="button" class="d2-tile ${o.done?'is-done':''}" data-goto="${o.view}">
+      <div class="d2-tile-top">
+        ${icon3d(o.done ? 'ok' : o.kind, o.kind, o.pulse && !o.done)}
+        <div class="d2-tile-lbl">
+          <span class="d2-tile-name">${o.label} ${o.badge||''}</span>
+          <span class="d2-chip ${o.done ? 'ok' : o.tone}">${o.chip}</span>
+        </div>
+      </div>
+      <div class="d2-tile-bot">
+        <span class="d2-num">${o.n}<small>${o.unit}</small></span>
+        <span class="d2-sub">${o.sub}</span>
+      </div>
+    </button>`;
+  const pendingChip = t('dash_pending_title'), doneChip = t('dash_status_done');
+
+  const segs = [[openPermits,'#F97316',t('kpi_permits')],[openHighRisks,'#FBBF24',t('kpi_risks')],[openIncidents,'#F87171',t('kpi_incidents')]];
+  const usage = isAdmin ? estimateUsage() : null;
+  const photoPct = usage ? Math.min(100, Math.round(usage.photoBytes / (25*1024*1024*1024) * 100)) : 0;
 
   el.innerHTML = `
-    <div class="dash-header">
-      <div class="dh-logo">
-        <img src="data:image/png;base64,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" alt="일신캐스팅 로고">
+  <div class="d2">
+    <div>
+      <div class="d2-head">
+        <div>
+          <h1>${t('dash_title')}</h1>
+          <p>${t('dash_slogan')}</p>
+        </div>
+        <div class="d2-actions">
+          ${todayText ? `<span class="d2-date">${icon('calendar',15)}${esc(todayText)}</span>` : ''}
+          ${isAdmin ? `<button class="btn btn-sm" id="backupExportBtn">${icon('download',15)} 전체 데이터 백업</button><button class="btn btn-sm btn-dark" id="periodicReportBtn">${icon('doc',15)} 정기보고서</button>` : ''}
+        </div>
       </div>
-      <div>
-        <h1>${t('dash_title')}</h1>
-        <p>${t('dash_slogan')}</p>
-      </div>
-      ${State.mode==='admin' ? `<div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;"><button class="btn btn-sm" id="backupExportBtn">📦 전체 데이터 백업(내보내기)</button><button class="btn btn-sm" id="periodicReportBtn">📄 정기보고서</button></div>` : ''}
+      ${CONFIG_IS_PLACEHOLDER ? `<div class="config-banner" style="margin:12px 0 0;">${icon('alert-triangle',15)} ${t('config_banner')}</div>`:''}
     </div>
 
-    ${CONFIG_IS_PLACEHOLDER ? `<div class="config-banner">${icon('alert-triangle',15)} ${t('config_banner')}</div>`:''}
+    <section class="d2-hero" style="--tiles:${isAdmin?4:3};" aria-label="${t('dash_pending_title')}">
+      <div class="d2-sum ${totalPending===0?'is-done':''}">
+        <div class="d2-sum-top">
+          <span class="d2-sum-label">${t('dash_pending_title')}</span>
+          <span class="d2-sum-num">${totalPending}<small>${unit}</small></span>
+        </div>
+        ${totalPending>0 ? `
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="d2-seg">${segs.filter(s=>s[0]>0).map(s=>`<span style="flex:${s[0]};background:${s[1]};"></span>`).join('')}</div>
+          <div class="d2-legend">${segs.map(s=>`<span><i style="background:${s[1]};"></i>${s[2]} ${s[0]}</span>`).join('')}</div>
+        </div>` : `
+        <div style="display:flex;flex-direction:column;gap:9px;">
+          <div class="d2-seg"><span style="flex:1;background:#4ADE80;"></span></div>
+          <div class="d2-legend">${t('dash_all_clear')}</div>
+        </div>`}
+      </div>
+      ${tile({ kind:'permit', view:'permits', label:t('kpi_permits'), n:openPermits, unit, done:openPermits===0, tone:'safety',
+               chip: openPermits===0 ? doneChip : pendingChip, sub:t('kpi_permits_sub'), badge:newBadgeIf(pendingPermitList, PATHS.permits) })}
+      ${tile({ kind:'risk', view:'risks', label:t('kpi_risks'), n:openHighRisks, unit, done:openHighRisks===0, tone:'caution',
+               chip: openHighRisks===0 ? doneChip : pendingChip, sub:fill('dash_high_total', highRiskList.length), badge:newBadgeIf(openHighRiskList, PATHS.risks) })}
+      ${tile({ kind:'incident', view:'incidents', label:t('kpi_incidents'), n:openIncidents, unit, done:openIncidents===0, tone:'danger', pulse:true,
+               chip: openIncidents===0 ? doneChip : pendingChip, sub:t('kpi_incidents_sub'), badge:newBadgeIf(openIncidentList, PATHS.incidents) })}
+      ${isAdmin ? tile({ kind:'contractor', view:'contractors', label:t('kpi_contractors'), n:contractors.length, unit:t('dash_unit_company'),
+               done:false, tone:'info', chip:t('kpi_contractors_sub'), sub:'', badge:newBadgeIf(contractors, PATHS.contractors) }) : ''}
+    </section>
 
-    ${State.mode==='admin' ? usageCardHtml() : ''}
-    ${State.mode==='admin' ? visitorCardHtml() : ''}
-
-    <div class="dash-charts">
-      <div class="list-card">
-        <div class="lc-head"><h3>${icon('siren',14)} ${t('chart_monthly_title')}</h3><span style="font-size:11px;color:var(--ink-faint);font-weight:600;">${t('chart_monthly_sub')}</span></div>
-        <div style="padding:8px 14px 4px;height:130px;"><canvas id="monthlyChart"></canvas></div>
+    <div class="d2-row3">
+      <div class="list-card d2-card">
+        <div class="lc-head"><h3>${t('chart_monthly_title')}</h3><span class="d2-muted">${t('chart_monthly_sub')} · ${fill('dash_total_n', monthlyTotal)}</span></div>
+        <div class="d2-chart"><canvas id="monthlyChart"></canvas></div>
       </div>
-      <div class="list-card">
-        <div class="lc-head"><h3>${icon('alert-triangle',14)} ${t('chart_type_title')}</h3></div>
-        <div style="padding:8px 14px 4px;height:200px;"><canvas id="accidentTypeChart"></canvas></div>
+      <div class="list-card d2-card">
+        <div class="lc-head"><h3>${t('chart_type_title')}</h3><span class="d2-muted">${fill('dash_total_n', incidents.length)}</span></div>
+        <div class="d2-chart"><canvas id="accidentTypeChart"></canvas></div>
       </div>
-    </div>
-
-    <div class="grid-4 ${State.mode==='admin'?'':'grid-3'}">
-      <div class="card kpi c-safety">
-        <div class="k-label">${icon('file-check',14)} ${t('kpi_permits')} ${hasNewInList(permits.filter(p=>p.status==='신청'||p.status==='검토중'), PATHS.permits) ? '<span class="badge-new">NEW</span>' : ''}</div>
-        <div class="k-num">${openPermits}</div>
-        <div class="k-sub">${t('kpi_permits_sub')}</div>
-      </div>
-      <div class="card kpi c-caution">
-        <div class="k-label">${icon('alert-triangle',14)} ${t('kpi_risks')} ${hasNewInList(risks.filter(r=>riskLevel(r)>=4), PATHS.risks) ? '<span class="badge-new">NEW</span>' : ''}</div>
-        <div class="k-num">${highRisks}</div>
-        <div class="k-sub">${t('kpi_risks_sub')}</div>
-      </div>
-      <div class="card kpi c-danger">
-        <div class="k-label">${icon('siren',14)} ${t('kpi_incidents')} ${hasNewInList(incidents.filter(i=>i.status!=='완료'), PATHS.incidents) ? '<span class="badge-new">NEW</span>' : ''}</div>
-        <div class="k-num">${openIncidents}</div>
-        <div class="k-sub">${t('kpi_incidents_sub')}</div>
-      </div>
-      ${State.mode==='admin' ? `
-      <div class="card kpi c-ok">
-        <div class="k-label">${icon('hard-hat',14)} ${t('kpi_contractors')} ${hasNewInList(objToArr(DataStore.get(PATHS.contractors)), PATHS.contractors) ? '<span class="badge-new">NEW</span>' : ''}</div>
-        <div class="k-num">${objToArr(DataStore.get(PATHS.contractors)).length}</div>
-        <div class="k-sub">${t('kpi_contractors_sub')}</div>
-      </div>` : ''}
-    </div>
-
-    <div class="dash-lower">
-      <div class="list-card">
-        <div class="lc-head"><h3>${t('recent_permits_title')} <span style="font-weight:400;font-size:11.5px;color:var(--ink-faint);">(이번 주)</span></h3><button class="btn btn-sm btn-ghost" data-goto="permits">${t('view_all')}</button></div>
-        <div class="lc-body" id="dashMiniPermits">${renderMiniList(weeklyPermits, p=>({
-          title:`${p.company||'미입력'} · ${p.workContent||'-'}`,
-          meta: fmtDate(p.startDate), badge: statusBadge('permit', p.status)
-        }), PATHS.permits)}</div>
-      </div>
-      <div class="list-card">
-        <div class="lc-head"><h3>${t('recent_incidents_title')} <span style="font-weight:400;font-size:11.5px;color:var(--ink-faint);">(이번 주)</span></h3><button class="btn btn-sm btn-ghost" data-goto="incidents">${t('view_all')}</button></div>
-        <div class="lc-body" id="dashMiniIncidents">${renderMiniList([...weeklyIncidents].sort((a,b)=> new Date(b.datetime||b.createdAt||0) - new Date(a.datetime||a.createdAt||0)), i=>({
-          title: i.location||'-',
-          meta: fmtDate(i.datetime),
-          badge: State.mode==='admin' ? statusBadge('incident', i.status) : (i.injurySeverity ? `<span class="badge b-gray">${esc(i.injurySeverity)}</span>` : '')
-        }), PATHS.incidents, true)}</div>
-      </div>
-    </div>
-
-    <div class="dash-lower">
-      <div class="list-card">
-        <div class="lc-head"><h3>${t('dash_risks_title')}</h3><button class="btn btn-sm btn-ghost" data-goto="risks">${t('view_all')}</button></div>
-        <div class="lc-body" id="dashMiniRisks">${renderMiniList([...risks.filter(r=>riskLevel(r)>=4)].sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a))), r=>({
-          title:`${r.process||'-'} · ${r.hazard||'-'}`,
-          meta:`위험도 ${r.frequency||0}×${r.severity||0}`, badge: statusBadge('risk', r.status)
-        }), PATHS.risks, true)}</div>
-      </div>
-      <div class="list-card">
+      <div class="list-card d2-card">
         <div class="lc-head"><h3>${t('dash_notices_title')}</h3><button class="btn btn-sm btn-ghost" data-goto="notices">${t('view_all')}</button></div>
         <div class="lc-body" id="dashMiniNotices">${renderMiniList(notices.sort((a,b)=>(b.pinned?1:0)-(a.pinned?1:0) || (b.createdAt||0)-(a.createdAt||0)), n=>({
-          title:n.title||'-', meta: fmtDate(n.createdAt), badge: n.pinned?`<span class="badge b-safety">${t('pinned_badge')}</span>`:''
+          pre: n.pinned?`<span class="badge b-safety" style="padding:1px 7px;margin-right:6px;">${t('pinned_badge')}</span>`:'',
+          title:n.title||'-', meta: fmtDate(n.createdAt)
         }), PATHS.notices, true)}</div>
       </div>
     </div>
+
+    <div class="d2-row4">
+      <div class="list-card d2-card">
+        <div class="lc-head"><h3>${t('recent_permits_title')}<span class="d2-muted">${t('dash_this_week')}</span></h3><button class="btn btn-sm btn-ghost" data-goto="permits">${t('view_all')}</button></div>
+        <div class="lc-body" id="dashMiniPermits">${renderMiniList(weeklyPermits, p=>({
+          title:`${p.company||'미입력'} · ${p.workContent||'-'}`,
+          meta: fmtDate(p.startDate), badge: statusBadge('permit', p.status)
+        }), PATHS.permits, false, `<div class="d2-empty"><p>${t('dash_empty_permits')}</p><button type="button" class="btn btn-sm" id="dashAddPermitBtn">${icon('plus',14)} ${t('permits_add_btn')}</button></div>`)}</div>
+      </div>
+      <div class="list-card d2-card">
+        <div class="lc-head"><h3>${t('recent_incidents_title')}<span class="d2-muted">${t('dash_this_week')}</span></h3><button class="btn btn-sm btn-ghost" data-goto="incidents">${t('view_all')}</button></div>
+        <div class="lc-body" id="dashMiniIncidents">${renderMiniList([...weeklyIncidents].sort((a,b)=> new Date(b.datetime||b.createdAt||0) - new Date(a.datetime||a.createdAt||0)), i=>({
+          title: i.location||'-',
+          meta: fmtDate(i.datetime),
+          badge: isAdmin ? statusBadge('incident', i.status) : (i.injurySeverity ? `<span class="badge b-gray">${esc(i.injurySeverity)}</span>` : '')
+        }), PATHS.incidents, true, `<div class="d2-empty"><p>${t('dash_empty_incidents')}</p><button type="button" class="btn btn-sm" id="dashAddIncidentBtn">${icon('plus',14)} ${t('incidents_add_btn')}</button></div>`)}</div>
+      </div>
+      <div class="list-card d2-card">
+        <div class="lc-head"><h3>${t('dash_risks_title')}<span class="d2-muted">${t('kpi_risks')} ${highRiskList.length}</span></h3><button class="btn btn-sm btn-ghost" data-goto="risks">${t('view_all')}</button></div>
+        <div class="lc-body" id="dashMiniRisks">${renderMiniList([...highRiskList].sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a))), r=>({
+          chip: r.process||'-',
+          title: r.hazard||'-',
+          meta:`위험도 ${r.frequency||0}×${r.severity||0}`, badge: statusBadge('risk', r.status)
+        }), PATHS.risks, true)}</div>
+      </div>
+    </div>
+
+    ${isAdmin ? `
+    <div class="d2-foot">
+      <span>오늘 방문자 <b>${todayVisitorCount()}명</b></span>
+      <span>장부 데이터 <b>${fmtBytes(usage.textBytes)}</b></span>
+      <span>사진·파일 <b>${fmtBytes(usage.photoBytes)}</b> / 25GB<span class="d2-meter"><span style="width:${Math.max(photoPct,1)}%;background:${photoPct>80?'var(--danger)':'#6B747A'};"></span></span></span>
+      <span style="margin-left:auto;">${t('sidebar_foot_storage')}</span>
+    </div>` : ''}
+  </div>
   `;
   el.querySelectorAll('[data-goto]').forEach(b=> b.addEventListener('click', ()=> switchView(b.dataset.goto)));
   bindMiniListClicks(document.getElementById('dashMiniPermits'), openPermitDetail);
   bindMiniListClicks(document.getElementById('dashMiniIncidents'), openIncidentDetail);
   bindMiniListClicks(document.getElementById('dashMiniRisks'), openRiskDetail);
   bindMiniListClicks(document.getElementById('dashMiniNotices'), openNoticeDetail);
+  // 빈 목록의 바로가기 버튼 — 각 메뉴의 등록 버튼과 똑같이 동작
+  const addPermitBtn = document.getElementById('dashAddPermitBtn');
+  if(addPermitBtn) addPermitBtn.addEventListener('click', ()=>{
+    if(needsDirectPermitWarning()) showDirectPermitWarning((origin)=> openPermitModal(undefined, origin));
+    else openPermitModal();
+  });
+  const addIncBtn = document.getElementById('dashAddIncidentBtn');
+  if(addIncBtn) addIncBtn.addEventListener('click', ()=> openIncidentModal());
   renderMonthlyChart(monthly);
   renderAccidentTypeChart(incidents);
   const periodicBtn = document.getElementById('periodicReportBtn');
   if(periodicBtn) periodicBtn.addEventListener('click', openPeriodicReport);
   const backupBtn = document.getElementById('backupExportBtn');
   if(backupBtn) backupBtn.addEventListener('click', runFullBackupExport);
+}
+
+// 대시보드 상태 카드용 입체 아이콘 (광택 + 그림자)
+function icon3d(kind, uid, pulse){
+  const P = {
+    permit:    { a:'#FDBA74', b:'#EA580C', sh:'234,88,12',
+      g:'<rect x="12.5" y="12" width="19" height="23" rx="3.5" fill="#fff"/><rect x="17" y="9.5" width="10" height="5.5" rx="2" fill="#FFEDD5" stroke="#fff" stroke-width="1.5"/><path d="M17 23.5l3.4 3.4 6.6-6.6" fill="none" stroke="#EA580C" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>' },
+    risk:      { a:'#FDE68A', b:'#F59E0B', sh:'217,119,6',
+      g:'<path d="M22 11L33.5 31H10.5Z" fill="#fff" stroke="#fff" stroke-width="3.5" stroke-linejoin="round"/><rect x="20.5" y="17" width="3" height="8.5" rx="1.5" fill="#B45309"/><circle cx="22" cy="28.6" r="1.8" fill="#B45309"/>' },
+    incident:  { a:'#FCA5A5', b:'#DC2626', sh:'220,38,38',
+      g:'<path d="M14.5 30v-5.5a7.5 7.5 0 0115 0V30Z" fill="#fff"/><rect x="11.5" y="29.5" width="21" height="4.5" rx="2.2" fill="#fff"/><path d="M22 20.5v5" stroke="#DC2626" stroke-width="2.8" stroke-linecap="round"/><path d="M22 8.5v2.6M12.8 12.3l1.8 1.8M31.2 12.3l-1.8 1.8" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>' },
+    contractor:{ a:'#93C5FD', b:'#2563EB', sh:'37,99,235',
+      g:'<path d="M11.5 33V18.5L22 12l10.5 6.5V33Z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><rect x="19" y="25" width="6" height="8" rx="1" fill="#2563EB"/><rect x="15" y="20" width="4" height="3.5" rx=".8" fill="#93C5FD"/><rect x="25" y="20" width="4" height="3.5" rx=".8" fill="#93C5FD"/>' },
+    ok:        { a:'#86EFAC', b:'#16A34A', sh:'22,163,74',
+      g:'<path d="M13.5 22.5l5.5 5.5 11.5-11.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>' },
+  }[kind];
+  const id = 'g3d-' + kind + '-' + uid;
+  return `<svg class="d2-ic ${pulse?'pulse':''}" viewBox="0 0 44 44" aria-hidden="true" style="filter:drop-shadow(0 5px 7px rgba(${P.sh},.35));">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${P.a}"/><stop offset="1" stop-color="${P.b}"/></linearGradient></defs>
+    <rect x="2" y="2" width="40" height="40" rx="12" fill="url(#${id})"/>
+    <rect x="5" y="3.5" width="34" height="16" rx="9" fill="#fff" opacity=".22"/>${P.g}</svg>`;
 }
 
 let monthlyChartInstance = null;
@@ -2760,7 +3032,7 @@ function renderAccidentTypeChart(incidents){
     type: 'bar',
     data: {
       labels,
-      datasets: [{ data, backgroundColor: labels.map((_,i)=>ACCIDENT_CHART_COLORS[i%ACCIDENT_CHART_COLORS.length]), borderRadius:4, maxBarThickness:22 }]
+      datasets: [{ data, backgroundColor: labels.map(l=> l==='기타'||l==='미분류' ? '#B6BDC2' : '#3A4248'), borderRadius:6, borderSkipped:false, maxBarThickness:14 }]
     },
     options: {
       indexAxis: 'y', // 가로 막대그래프 — 유형이 늘어나도 세로로만 길어져서 조각이 작아지는 원형차트보다 구분하기 쉬움
@@ -2769,7 +3041,7 @@ function renderAccidentTypeChart(incidents){
       plugins: {
         legend: { display:false },
         datalabels: {
-          color:'#4B5468', font:{ weight:'700', size:10.5 }, anchor:'end', align:'right',
+          color:'#3A4248', font:{ family:"'Manrope', 'Pretendard', sans-serif", weight:'700', size:11 }, anchor:'end', align:'right',
           formatter: (value, ctx) => {
             const total = ctx.chart.data.datasets[0].data.reduce((a,b)=>a+b,0);
             const pct = total ? Math.round(value/total*100) : 0;
@@ -2778,8 +3050,8 @@ function renderAccidentTypeChart(incidents){
         }
       },
       scales: {
-        x: { beginAtZero:true, ticks:{ color:'#667085', font:{size:10} }, grid:{ color:'#EEF1F5' } },
-        y: { ticks:{ color:'#4B5468', font:{size:11} }, grid:{ display:false } }
+        x: { beginAtZero:true, grace:'45%', ticks:{ color:'#8A939A', font:{size:10}, precision:0 }, grid:{ color:'#F0F2F4' }, border:{ display:false } },
+        y: { ticks:{ color:'#3A4248', font:{size:12} }, grid:{ display:false }, border:{ display:false } }
       }
     }
   });
@@ -2807,9 +3079,10 @@ function renderMonthlyChart(monthly){
       datasets: [{
         label: '재해 건수',
         data: monthly.counts,
-        backgroundColor: '#FF6A13',
-        borderRadius: 5,
-        maxBarThickness: 32
+        backgroundColor: monthly.counts.map((_,i)=> i===monthly.counts.length-1 ? '#EA580C' : '#3A4248'), // 이번 달만 주황
+        borderRadius: { topLeft:8, topRight:8, bottomLeft:3, bottomRight:3 },
+        borderSkipped: false,
+        maxBarThickness: 40
       }]
     },
     options: {
@@ -2819,26 +3092,27 @@ function renderMonthlyChart(monthly){
         legend: { display:false },
         datalabels: {
           anchor:'end', align:'top', offset:2,
-          color:'#B24A00', font:{ weight:'700', size:11.5 },
+          color:(ctx)=> ctx.dataIndex===ctx.dataset.data.length-1 ? '#C2410C' : '#3A4248', font:{ family:"'Manrope', 'Pretendard', sans-serif", weight:'800', size:12 },
           formatter: (value)=> value>0 ? value : ''
         }
       },
       layout: { padding: { top: 22 } },
       scales: {
-        y: { beginAtZero:true, ticks:{ precision:0, color:'#667085', font:{size:10.5} }, grid:{ color:'#EEF1F5' } },
-        x: { ticks:{ color:'#667085', font:{size:10.5} }, grid:{ display:false } }
+        y: { beginAtZero:true, ticks:{ precision:0, color:'#8A939A', font:{size:10.5} }, grid:{ color:'#F0F2F4' }, border:{ display:false } },
+        x: { ticks:{ color:'#3A4248', font:{size:11.5} }, grid:{ display:false } }
       }
     }
   });
 }
 
-function renderMiniList(arr, mapFn, mlPath, preSorted){
-  if(!arr || arr.length===0) return `<div class="empty"><span class="big">${icon('grid',22)}</span>등록된 항목이 없습니다</div>`;
+function renderMiniList(arr, mapFn, mlPath, preSorted, emptyHtml){
+  if(!arr || arr.length===0) return emptyHtml || `<div class="d2-empty"><p>${t('dash_empty_list')}</p></div>`;
   const sorted = preSorted ? arr : [...arr].sort((a,b)=> new Date(b.createdAt||b.startDate||b.datetime||0) - new Date(a.createdAt||a.startDate||a.datetime||0));
   return sorted.slice(0,6).map(item=>{
     const m = mapFn(item);
     return `<div class="mini-row" data-mini-id="${item.id}" style="cursor:pointer;">
-      <div class="mr-title">${newBadge(item, mlPath)}${esc(m.title)}</div>
+      ${m.chip?`<span class="mr-chip">${esc(m.chip)}</span>`:''}
+      <div class="mr-title">${m.pre||''}${newBadge(item, mlPath)}${esc(m.title)}</div>
       <div class="mr-meta">${esc(m.meta)}</div>
       ${m.badge||''}
     </div>`;
