@@ -2358,7 +2358,7 @@ function periodicReportHtml(ym, showName){
   const mInc = metric(incidents, incYm, one);
   const mInd = metric(incidents.filter(i=>i.isIndustrialAccident), incYm, one);
   const mLeave = metric(incidents, incYm, i=> incLeaveInfo(i).days);   // 복귀일 미등록 휴업 건은 오늘까지 계산
-  const mRkReg = metric(risks, r=>msYm(r.createdAt), one);
+  const mRkReg = metric(risks, r=>msYm(riskRegMs(r)), one);
   const mRkDone = metric(risks.filter(r=>r.completedDate), r=>String(r.completedDate).slice(0,7), one);
   const mPermit = metric(permits, pmYm, one);
   // LTIFR (통계 메뉴에 월별 근로자·근로시간이 입력된 경우에만)
@@ -2944,12 +2944,22 @@ function processDept(process){ return PROCESS_DEPT_MAP[process] || '-'; }
 // 위험성평가 정렬용 날짜 — 사고접수에서 자동연계된 건(linkedIncidentId 있음)은 그 사고의 발생일(datetime) 기준,
 // 제보로 직접 등록한 건은 위험성평가 자체의 접수일(createdAt) 기준. 단순 접수일로만 정렬하면 사고 발생 순서와
 // 등록 순서가 달라 뒤섞여 보이는 문제가 있어 이렇게 나눔.
+// 접수일 보정: 등록한 날보다 완료일이 빠르면(이미 개선을 끝낸 뒤 나중에 입력한 건) 접수일을 완료일로 본다.
+// 저장된 createdAt은 건드리지 않고 계산으로만 처리 — 완료일을 고치면 접수일도 따라 바뀜.
+function riskRegMs(r){
+  const c = r.createdAt || 0;
+  if(!c || !r.completedDate) return c;
+  const cd = new Date(String(r.completedDate).slice(0,10)+'T00:00:00');
+  if(isNaN(cd)) return c;
+  const cDay = new Date(c); cDay.setHours(0,0,0,0);
+  return cd.getTime() < cDay.getTime() ? cd.getTime() : c;
+}
 function riskSortDate(r){
   if(r.linkedIncidentId){
     const linked = DataStore.get(PATHS.incidents)[r.linkedIncidentId];
     if(linked) return linked.datetime || linked.createdAt || 0;
   }
-  return r.createdAt || 0;
+  return riskRegMs(r);
 }
 // 위험성평가 접수일 — 엑셀 접수일과 같은 기준(사고연계 건은 사고 발생일, 직접 등록 건은 등록시점)
 function riskReceivedDate(r){ const d = riskSortDate(r); return d ? fmtDate(d) : ''; }
@@ -4001,13 +4011,13 @@ function getFilteredRisksList(){
   const yearFilter = State.filters.risksYear || '전체';
   const searchQ = (State.filters.risksSearch||'').trim().toLowerCase();
   const allRisks = objToArr(DataStore.get(PATHS.risks));
-  const arr = allRisks.slice().sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a)));
+  const arr = allRisks.slice().sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a)) || (b.createdAt||0)-(a.createdAt||0));
   let f = filter==='전체' ? arr : arr.filter(r=>r.status===filter);
   // 정기(전체 — 사고 접수 시 자동 등록) / 수시(사고접수 관리에서 조사표 체크된 건만) — 수시 탭은 관리자만
   if(riskKindNow()==='수시') f = f.filter(adhocIsRisk);
   if(processFilter!=='전체') f = f.filter(r=>r.process===processFilter);
   if(deptFilter!=='전체') f = f.filter(r=> PROCESS_TO_DEPT[r.process]===deptFilter);
-  if(yearFilter!=='전체') f = f.filter(r=> r.createdAt && new Date(r.createdAt).getFullYear()===Number(yearFilter));
+  if(yearFilter!=='전체') f = f.filter(r=> r.createdAt && new Date(riskRegMs(r)).getFullYear()===Number(yearFilter));
   if(searchQ){
     f = f.filter(r=>
       (r.hazard||'').toLowerCase().includes(searchQ) ||
@@ -4029,7 +4039,7 @@ function renderRisks(){
   const viewMode = State.filters.risksView || 'table';
   const isManager = State.mode==='admin' || State.mode==='dept';
   const allRisks = objToArr(DataStore.get(PATHS.risks));
-  const riskYears = Array.from(new Set(allRisks.filter(r=>r.createdAt).map(r=> new Date(r.createdAt).getFullYear()))).sort((a,b)=>b-a);
+  const riskYears = Array.from(new Set(allRisks.filter(r=>r.createdAt).map(r=> new Date(riskRegMs(r)).getFullYear()))).sort((a,b)=>b-a);
   if(State.filters.risksYear===undefined){
     const thisYear = new Date().getFullYear();
     State.filters.risksYear = riskYears.includes(thisYear) ? String(thisYear) : (riskYears[0] ? String(riskYears[0]) : '전체');
@@ -4368,7 +4378,7 @@ function generateRiskExcel(list){
       // 그 외(제보로 직접 등록한 건)는 이 위험성평가 자체의 접수일(createdAt) 기준
       const linkedIncident = r.linkedIncidentId ? DataStore.get(PATHS.incidents)[r.linkedIncidentId] : null;
       // 접수일: 사고접수에서 자동연계된 건은 "사고 등록시각"이 아니라 "사고 발생일자(datetime)"를 써야 함
-      const receivedDate = linkedIncident ? (linkedIncident.datetime || linkedIncident.createdAt) : r.createdAt;
+      const receivedDate = linkedIncident ? (linkedIncident.datetime || linkedIncident.createdAt) : riskRegMs(r);
       return buildRow(6+idx, {
         B: String(idx+1),
         C: r.process||'',
