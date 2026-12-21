@@ -4069,7 +4069,8 @@ function renderRisks(){
         </select>
         <button class="btn btn-sm" id="galleryToggleBtn">${viewMode==='table' ? icon('alert-triangle',14)+' '+t('btn_gallery_view') : icon('grid',14)+' '+t('btn_table_view')}</button>
         ${isManager && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="printRisksBtn">${icon('file-check',14)} ${t('btn_print')}</button>` : ''}
-        ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} ${riskKindNow()==='수시' ? '수시 양식 다운로드' : t('btn_excel')}</button>` : ''}
+        ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} <span id="excelRisksLbl">${riskKindNow()==='수시' ? '수시 양식 다운로드' : '다운로드'}</span></button>` : ''}
+        ${State.mode==='admin' ? `<button class="btn btn-sm" id="delRisksBtn" style="display:none;color:#B23A3A;border-color:#E3B5B5;">선택 삭제</button>` : ''}
         <button class="btn btn-primary" id="addRiskBtn">${icon('plus',15)} ${t('risks_add_btn')}</button>
       </div>
     </div>
@@ -4107,13 +4108,28 @@ function renderRisks(){
     if(printBtn) printBtn.addEventListener('click', ()=> printRisks(getFilteredRisksList()));
     document.getElementById('excelRisksBtn').addEventListener('click', ()=>{
       const checked = Array.from(document.querySelectorAll('.risk-row-check:checked')).map(cb=>cb.dataset.riskId);
-      const gen = riskKindNow()==='수시' ? generateAdhocExcel : generateRiskExcel;
+      let list;
       if(checked.length){
         const all = DataStore.get(PATHS.risks);
-        gen(checked.map(id=> Object.assign({id}, all[id])));
+        list = checked.map(id=> Object.assign({id}, all[id]));
       }else{
-        gen(getFilteredRisksList());
+        list = getFilteredRisksList();
       }
+      if(riskKindNow()==='수시'){ generateAdhocExcel(list); return; }
+      openRiskDownloadChoice(list, checked.length>0);
+    });
+    const delBtn = document.getElementById('delRisksBtn');
+    if(delBtn) delBtn.addEventListener('click', async ()=>{
+      const ids = Array.from(document.querySelectorAll('.risk-row-check:checked')).map(cb=>cb.dataset.riskId);
+      if(!ids.length) return;
+      if(!confirm(`선택한 ${ids.length}건을 삭제할까요?\n삭제한 건은 휴지통에 30일간 보관됩니다.`)) return;
+      delBtn.disabled = true; delBtn.textContent = '삭제 중...';
+      let okN = 0, failN = 0;
+      for(const id of ids){
+        if(await trashMove('risks', PATHS.risks, id)) okN++; else failN++;
+      }
+      toast(failN ? `${okN}건은 휴지통으로 이동했고, ${failN}건은 삭제하지 못했습니다` : `${okN}건을 휴지통으로 이동했습니다`);
+      renderRisks();
     });
   }
   el.querySelector('#addRiskBtn').addEventListener('click', ()=>{
@@ -4124,7 +4140,19 @@ function renderRisks(){
 }
 
 // 검색·필터가 바뀔 때마다 이 함수만 다시 불림 — 툴바(검색창 포함)는 절대 안 건드림
+// 선택된 건수에 따라 다운로드 버튼 문구와 '선택 삭제' 버튼(마스터 전용)을 갱신
+function updateRiskSelUi(){
+  const n = document.querySelectorAll('.risk-row-check:checked').length;
+  const lbl = document.getElementById('excelRisksLbl');
+  if(lbl){
+    const base = riskKindNow()==='수시' ? '수시 양식 다운로드' : '다운로드';
+    lbl.textContent = n ? `${base} (선택 ${n}건)` : base;
+  }
+  const d = document.getElementById('delRisksBtn');
+  if(d){ d.style.display = n ? '' : 'none'; d.disabled = false; d.textContent = `선택 삭제 (${n}건)`; }
+}
 function renderRisksResults(){
+  setTimeout(updateRiskSelUi, 0);
   const isAdmin = State.mode==='admin';
   const isManager = isAdmin || State.mode==='dept';
   const viewMode = State.filters.risksView || 'table';
@@ -4195,8 +4223,13 @@ function renderRisksResults(){
   if(checkAll){
     checkAll.addEventListener('change', ()=>{
       body.querySelectorAll('.risk-row-check').forEach(cb=> cb.checked = checkAll.checked);
+      updateRiskSelUi();
     });
   }
+  body.querySelectorAll('.risk-row-check').forEach(cb=> cb.addEventListener('change', ()=>{
+    if(checkAll) checkAll.checked = body.querySelectorAll('.risk-row-check:not(:checked)').length===0;
+    updateRiskSelUi();
+  }));
 }
 
 function riskThumb(src){
@@ -4323,7 +4356,7 @@ function cleanHazardTextForExport(hazard){
     .replace(/^아차사고\s*발견으로\s*등록됨\s*:\s*/, '');
 }
 
-function generateRiskExcel(list){
+async function generateRiskExcel(list){
   if(!list || list.length===0){ toast(t('print_no_data')); return; }
   if(typeof PizZip==='undefined'){ toast('문서 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.'); return; }
   try{
@@ -4428,22 +4461,48 @@ function generateRiskExcel(list){
     byProcess[key].push(r);
   });
   Object.keys(byProcess).forEach(proc=> byProcess[proc].forEach((r,idx)=>{ r._photoIdx = idx+1; }));
+  // 사진은 외부 저장소 주소(URL)로 저장되므로 주소에서 내려받아 zip에 넣는다(예전 방식인 data: 주소도 처리)
   const zip2 = new JSZip();
-  Object.keys(byProcess).forEach(proc=>{
-    const folder = zip2.folder(proc);
-    byProcess[proc].forEach(r=>{
-      if(r.photoBefore) folder.file(`${proc}_${r._photoIdx}_개선전.${dataUrlToExt(r.photoBefore)}`, dataUrlToBase64(r.photoBefore), {base64:true});
-      if(r.photoAfter) folder.file(`${proc}_${r._photoIdx}_개선후.${dataUrlToExt(r.photoAfter)}`, dataUrlToBase64(r.photoAfter), {base64:true});
-    });
-  });
+  let okPhoto = 0, failPhoto = 0;
+  toast('사진을 내려받는 중입니다...');
+  for(const proc of Object.keys(byProcess)){
+    const folder = zip2.folder(proc.replace(/[\\/:*?"<>|]/g,'_'));
+    for(const r of byProcess[proc]){
+      for(const [src, label] of [[r.photoBefore,'개선전'],[r.photoAfter,'개선후']]){
+        if(!src) continue;
+        const ph = await adhocPhotoBytes(src);
+        if(!ph){ failPhoto++; continue; }
+        folder.file(`${proc.replace(/[\\/:*?"<>|]/g,'_')}_${r._photoIdx}_${label}.${ph.ext==='png'?'png':'jpg'}`, ph.bytes);
+        okPhoto++;
+      }
+    }
+  }
+  if(okPhoto===0){ toast('사진을 불러오지 못해 사진 파일은 만들지 못했습니다'); return; }
   zip2.generateAsync({type:'blob'}).then(blob=>{
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = `위험성평가_사진_${todayStr()}.zip`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(url), 5000);
-    toast('사진은 별도 zip 파일로 함께 다운로드됩니다');
+    toast(failPhoto ? `사진 ${okPhoto}장은 zip으로 내려받았고, ${failPhoto}장은 불러오지 못했습니다` : `사진 ${okPhoto}장을 별도 zip 파일로 함께 다운로드합니다`);
   });
+}
+
+// 정기 위험성평가 다운로드 — 형식 선택 팝업 (한글은 양식 파일을 받은 뒤 추가 예정)
+function openRiskDownloadChoice(list, isSelected){
+  if(!list || list.length===0){ toast(t('print_no_data')); return; }
+  showModal(`
+    <div class="modal-head"><h3>다운로드</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="hint" style="margin-bottom:12px;">${isSelected?`선택한 ${list.length}건`:`현재 목록 전체 ${list.length}건`}을 내려받습니다.</p>
+      <div style="display:grid;gap:10px;">
+        <button class="btn btn-primary" id="dlXlsxBtn" style="padding:14px;text-align:left;"><b>엑셀 (.xlsx)</b><br><span style="font-weight:400;font-size:12px;">공식 양식 구조 · 사진은 별도 zip으로 함께 내려받습니다</span></button>
+        <button class="btn" id="dlHwpxBtn" disabled style="padding:14px;text-align:left;opacity:.55;cursor:not-allowed;"><b>한글 (.hwpx)</b><br><span style="font-weight:400;font-size:12px;">준비 중</span></button>
+      </div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>${t('btn_cancel')}</button></div>
+  `);
+  document.getElementById('dlXlsxBtn').addEventListener('click', ()=>{ closeModal(); generateRiskExcel(list); });
 }
 
 // ===== 위험요인 분류 (수시 조사표 양식의 「유해·위험 요인 파악」 목록 기준 — 정기·수시 공통) =====
