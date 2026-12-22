@@ -5586,6 +5586,7 @@ async function hwpxBuild(dept, year, rows){
     const src = pairs.find(p=>p.name===name) || pairs[0];
     const head = src.head.cloneNode(true); const tbEl = src.tbl.cloneNode(true);
     setP(kids(head,'run')[0] ? head : head, `${prefix}-${ni+1}. ${name}`);
+    head.setAttribute('pageBreak','1');   // 공정마다 새 쪽에서 시작(제목이 앞 표 아래에 붙지 않도록)
     const tbl = tbEl.getElementsByTagNameNS(P,'tbl')[0];
     tbl.setAttribute('id', String(++idSeq));
     const trs = kids(tbl,'tr');
