@@ -4093,7 +4093,6 @@ function renderRisks(){
         <button class="btn btn-sm" id="galleryToggleBtn">${viewMode==='table' ? icon('alert-triangle',14)+' '+t('btn_gallery_view') : icon('grid',14)+' '+t('btn_table_view')}</button>
         ${isManager && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="printRisksBtn">${icon('file-check',14)} ${t('btn_print')}</button>` : ''}
         ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} <span id="excelRisksLbl">${riskKindNow()==='수시' ? '수시 양식 다운로드' : '다운로드'}</span></button>` : ''}
-        ${State.mode==='admin' && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="hwpxImportBtn">${icon('file-check',14)} 한글 올리기</button>` : ''}
         ${State.mode==='admin' ? `<button class="btn btn-sm" id="delRisksBtn" style="display:none;color:#B23A3A;border-color:#E3B5B5;">선택 삭제</button>` : ''}
         <button class="btn btn-primary" id="addRiskBtn">${icon('plus',15)} ${t('risks_add_btn')}</button>
       </div>
@@ -4141,8 +4140,6 @@ function renderRisks(){
       if(riskKindNow()==='수시'){ generateAdhocExcel(list); return; }
       openRiskDownloadChoice(list, checked.length>0);
     });
-    const impBtn = document.getElementById('hwpxImportBtn');
-    if(impBtn) impBtn.addEventListener('click', openHwpxImport);
     const delBtn = document.getElementById('delRisksBtn');
     if(delBtn) delBtn.addEventListener('click', async ()=>{
       const ids = Array.from(document.querySelectorAll('.risk-row-check:checked')).map(cb=>cb.dataset.riskId);
@@ -5185,6 +5182,7 @@ function renderHwpxPreview(){
         <button class="btn btn-sm" id="rkRecalc">다시 비교</button>
       </div>
       <div style="background:#F7F8FA;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.8;margin-bottom:12px;">
+        ${(()=>{ const prev = objToArr(DataStore.get(PATHS.riskImportLog)).filter(l=>!l.undone && o.dept && l.dept===o.dept && Number(l.evalYear)===Number(o.evalYear)); return prev.length ? `<div style="background:#FFF1E0;border:1px solid #F2C48D;color:#8A4B00;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-weight:700;">⚠ ${esc(o.dept)} ${o.evalYear}년 자료는 이미 올린 기록이 있습니다(${prev.length}회). 다시 올리면 같은 건은 갱신되고, 글자가 달라진 건은 중복될 수 있습니다.</div>` : ''; })()}
         <b>기본 평가 항목(${o.baseYear}년)</b> ${plan.base.length}건 — 새로 추가 <b>${baseNew}</b> · 같은 건 갱신 <b>${baseUpd}</b>${plan.baseMissing?` · 시스템에만 있는 건 ${plan.baseMissing}(삭제하지 않음)`:''}<br>
         <span style="color:var(--ink-soft);font-size:12px;">공정: ${procs.map(esc).join(', ')||'-'} &nbsp;|&nbsp; 관련근거 있는 행 ${plan.base.filter(r=>r.basis).length}건</span><br>
         <b>${o.evalYear}년 개선·재평가 건</b> ${plan.imp.length}건 — 사진표 연결 ${nPhoto}건
@@ -5417,7 +5415,7 @@ function rkInjuryStats(dept, year){ // 최근 5년 산재 건수 — 사고접�
 }
 function renderRiskInfo(){
   const area = document.getElementById('riskInfoArea'); if(!area) return;
-  ensurePathsSubscribed([PATHS.riskInfo, PATHS.incidents]);
+  ensurePathsSubscribed([PATHS.riskInfo, PATHS.incidents, PATHS.riskImportLog]);
   const year = Number(State.filters.risksInfoYear) || new Date().getFullYear();
   const info = DataStore.get(PATHS.riskInfo) || {};
   const years = [];
@@ -5438,6 +5436,16 @@ function renderRiskInfo(){
           <td class="mono" style="font-size:12.5px;">${esc(rkInjuryStats(d, year))}</td></tr>`;
       }).join('')}</tbody></table></div>
     <p class="hint" style="margin-top:8px;">재해통계는 <b>사고접수에서 "산재 처리 건"으로 표시한 건</b>만, 사고 발생 연도·공정의 소속 부서 기준으로 자동 집계합니다(모든 재해가 아닙니다). 근로자 수를 비워 두면 한글에는 빈칸으로 나갑니다.</p>`;
+  { const logs = objToArr(DataStore.get(PATHS.riskImportLog)).filter(l=>!l.undone).sort((a,b)=>(b.at||0)-(a.at||0));
+    const fmt = t=>{ const d=new Date(t); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+    const box = document.createElement('div');
+    box.style.cssText = 'margin-top:22px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:#F7F8FA;';
+    box.innerHTML = `<div style="font-weight:800;font-size:13.5px;margin-bottom:4px;">과거 자료 올리기 (한글 파일)</div>
+      <div class="hint" style="margin-bottom:8px;">예전에 한글로 작성한 위험성평가를 시스템으로 옮길 때만 쓰는 기능입니다. 이미 올린 부서·연도를 다시 올리면 중복되거나 갱신되니 주의하세요. 올린 뒤 문제가 있으면 「기록·되돌리기」에서 되돌릴 수 있습니다.</div>
+      <div style="font-size:12.5px;line-height:1.7;margin-bottom:10px;">${logs.length ? '<b>이미 올린 기록</b><br>'+logs.slice(0,8).map(l=>`${fmt(l.at)} · ${esc(l.dept||'')} ${esc(String(l.evalYear||''))}년 — 기본 ${ (l.createdBase||[]).length + (l.updatedBase||[]).length }건 · 개선 ${ (l.createdRisks||[]).length + (l.updatedRisks||[]).length }건`).join('<br>') : '아직 올린 기록이 없습니다.'}</div>
+      <button class="btn btn-sm" id="hwpxImportBtn">${icon('file-check',14)} 한글 올리기</button>`;
+    area.appendChild(box);
+    box.querySelector('#hwpxImportBtn').addEventListener('click', openHwpxImport); }
   document.getElementById('rkInfoYear').addEventListener('change', e=>{ State.filters.risksInfoYear = e.target.value; renderRiskInfo(); });
   area.querySelectorAll('.rk-workers-save').forEach(b=> b.addEventListener('click', async ()=>{
     const d = b.dataset.d; const v = area.querySelector(`.rk-workers[data-d="${d}"]`).value;
