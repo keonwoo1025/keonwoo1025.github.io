@@ -2631,7 +2631,7 @@ function renderDashboard(){
 
   const openPermits = permits.filter(p=>p.status==='신청'||p.status==='검토중').length;
   const openRisks = risks.filter(r=>r.status!=='완료').length;
-  const highRisks = risks.filter(r=>riskLevel(r)>=4).length;
+  const highRisks = risks.filter(r=>r.status!=='완료' && riskLevel(r)>=4).length;   // 개선 완료된 건은 제외
   const openIncidents = incidents.filter(i=>i.status!=='완료').length;
   const thisMonthIncidents = incidents.filter(i=> (i.datetime||'').slice(0,7) === todayStr().slice(0,7)).length;
 
@@ -2676,7 +2676,7 @@ function renderDashboard(){
         <div class="k-sub">${t('kpi_permits_sub')}</div>
       </div>
       <div class="card kpi c-caution">
-        <div class="k-label">${icon('alert-triangle',14)} ${t('kpi_risks')} ${hasNewInList(risks.filter(r=>riskLevel(r)>=4), PATHS.risks) ? '<span class="badge-new">NEW</span>' : ''}</div>
+        <div class="k-label">${icon('alert-triangle',14)} ${t('kpi_risks')} ${hasNewInList(risks.filter(r=>r.status!=='완료' && riskLevel(r)>=4), PATHS.risks) ? '<span class="badge-new">NEW</span>' : ''}</div>
         <div class="k-num">${highRisks}</div>
         <div class="k-sub">${t('kpi_risks_sub')}</div>
       </div>
@@ -2714,7 +2714,7 @@ function renderDashboard(){
     <div class="dash-lower">
       <div class="list-card">
         <div class="lc-head"><h3>${t('dash_risks_title')}</h3><button class="btn btn-sm btn-ghost" data-goto="risks">${t('view_all')}</button></div>
-        <div class="lc-body" id="dashMiniRisks">${renderMiniList([...risks.filter(r=>riskLevel(r)>=4)].sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a))), r=>({
+        <div class="lc-body" id="dashMiniRisks">${renderMiniList([...risks.filter(r=>r.status!=='완료' && riskLevel(r)>=4)].sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a))), r=>({
           title:`${r.process||'-'} · ${r.hazard||'-'}`,
           meta:`위험도 ${r.frequency||0}×${r.severity||0}`, badge: statusBadge('risk', r.status)
         }), PATHS.risks, true)}</div>
