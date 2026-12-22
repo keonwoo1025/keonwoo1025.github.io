@@ -5167,7 +5167,7 @@ function renderHwpxPreview(){
   }).join('');
   showModal(`
     <div class="modal-head"><h3>미리보기 — ${esc(RK_STATE.fileName)}</h3><button class="x-btn" data-close>✕</button></div>
-    <div class="modal-body" style="min-width:min(1000px,88vw);">
+    <div class="modal-body">
       <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
         <div class="field" style="margin:0;"><label>부서</label><select id="rkDept"><option value="">선택</option>${RK_DEPTS.map(d=>`<option value="${d}" ${o.dept===d?'selected':''}>${d}</option>`).join('')}</select></div>
         <div class="field" style="margin:0;"><label>이번 평가연도</label><input type="number" id="rkYear" value="${o.evalYear}" style="width:90px;"></div>
@@ -5192,6 +5192,7 @@ function renderHwpxPreview(){
       <button class="btn" data-close>취소</button>
       <button class="btn btn-primary" id="rkGo">가져오기 실행</button>
     </div>`);
+  { const bx = document.getElementById('modalBox'); bx.style.maxWidth='1040px'; bx.style.width='min(96vw, 1040px)'; }
   const refresh = ()=>{
     const unresolved = plan.imp.filter(r=>r.dec==='').length;
     const dept = document.getElementById('rkDept').value;
@@ -9936,6 +9937,7 @@ function openBugDetail(id){
    14. 모달 공용 함수
 ============================================================= */
 function showModal(html){
+  { const bx = document.getElementById('modalBox'); bx.style.maxWidth=''; bx.style.width=''; }
   document.getElementById('modalBox').innerHTML = html;
   document.getElementById('overlay').hidden = false;
   document.querySelectorAll('#modalBox [data-close]').forEach(b=> b.addEventListener('click', closeModal));
