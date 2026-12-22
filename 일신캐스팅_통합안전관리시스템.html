@@ -5133,12 +5133,24 @@ function openHwpxImport(){
     }
   });
 }
+function rkCmpHtml(r, risks){
+  const cid = r.dec.startsWith('upd:') ? r.dec.slice(4) : (r.flag && r.flagId ? r.flagId : null);
+  const ex = cid ? risks[cid] : null;
+  const c = cid ? r.cands.find(x=>x.id===cid) : null;
+  const box = (title, color, hz, ms, extra)=>`<div style="flex:1 1 320px;min-width:0;background:${color};border-radius:8px;padding:9px 11px;font-size:12.5px;line-height:1.6;white-space:normal;word-break:break-word;">
+      <div style="font-size:11px;font-weight:800;color:var(--ink-soft);margin-bottom:3px;">${title}${extra||''}</div>
+      <div><b>위험요인</b> ${esc(hz||'-')}</div><div><b>감소대책</b> ${esc(ms||'-')}</div></div>`;
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;">
+    ${box('한글 파일의 건','#F1F5FF',r.hazard,r.meas)}
+    ${ex ? box('시스템에 있는 기존 건','#F4F4F4',ex.hazard,ex.measures,c?` — 글자 ${Math.round(c.sc*100)}% 비슷`:'') : box('시스템에 있는 기존 건','#F4F4F4','(해당 없음 — 새 건으로 추가됩니다)','')}
+  </div>`;
+}
 function rkDecOptions(r, risks){
   const opts = [];
   if(r.flag) opts.push(`<option value="" ${r.dec===''?'selected':''}>— 선택해 주세요 —</option>`);
   opts.push(`<option value="new" ${r.dec==='new'?'selected':''}>새 건으로 추가</option>`);
   r.cands.filter(c=>c.sc>=0.25).forEach(c=>{
-    opts.push(`<option value="upd:${c.id}" ${r.dec==='upd:'+c.id?'selected':''}>기존 건 갱신 (${Math.round(c.sc*100)}% 비슷) ${esc(String(c.x.hazard||'').slice(0,28))}</option>`);
+    opts.push(`<option value="upd:${c.id}" ${r.dec==='upd:'+c.id?'selected':''}>기존 건 갱신 (${Math.round(c.sc*100)}% 비슷) ${esc(String(c.x.hazard||'').slice(0,80))}</option>`);
   });
   opts.push(`<option value="skip" ${r.dec==='skip'?'selected':''}>가져오지 않음</option>`);
   return opts.join('');
@@ -5151,19 +5163,17 @@ function renderHwpxPreview(){
   const procs = Array.from(new Set(plan.base.map(r=>r.proc)));
   const nPhoto = plan.imp.filter(r=>r.photo && (r.photo.imgBefore||r.photo.imgAfter)).length;
   const rowsHtml = plan.imp.map((r,i)=>{
-    const ex = r.dec.startsWith('upd:') ? risks[r.dec.slice(4)] : (r.flag && r.flagId ? risks[r.flagId] : null);
-    const ph = r.photo ? `${r.photo.imgBefore?'전':''}${r.photo.imgBefore&&r.photo.imgAfter?'·':''}${r.photo.imgAfter?'후':''}` : '-';
-    return `<tr data-i="${i}" ${r.flag?'style="background:#FFF8E6;"':''}>
-      <td class="tight">${i+1}</td>
-      <td><b>${esc(r.proc)}</b><div class="cell-sub">${esc(r.task)}</div>${r.kind==='reeval'?'<span class="badge b-caution2">재평가</span>':''}</td>
-      <td style="min-width:200px;white-space:normal;">${esc(r.hazard)}<div class="cell-sub">${esc(r.meas)}</div></td>
-      <td class="tight mono">${r.f}×${r.s}→${r.after||'-'}</td>
-      <td class="tight">${esc(r.done||r.plan||'-')}</td>
-      <td class="tight">${ph}</td>
-      <td style="min-width:230px;">${r.flag?'<div style="color:#B7791F;font-size:11.5px;font-weight:700;">⚠ 비슷한 기존 건이 있습니다 — 골라 주세요</div>':''}
-        <select class="rk-dec" data-i="${i}" style="width:100%;">${rkDecOptions(r, risks)}</select>
-        <div class="cell-sub rk-ex" style="white-space:normal;">${ex?('기존: '+esc(ex.hazard||'')):''}</div></td>
-    </tr>`;
+    const ph = r.photo ? `${r.photo.imgBefore?'전':''}${r.photo.imgBefore&&r.photo.imgAfter?'·':''}${r.photo.imgAfter?'후':''}` : '없음';
+    return `<div class="rk-card" data-i="${i}" style="border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:10px;background:${r.flag?'#FFF8E6':'#fff'};">
+      <div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:12.5px;margin-bottom:8px;">
+        <b style="font-size:13.5px;">${i+1}. ${esc(r.proc)} · ${esc(r.task)}</b>${r.kind==='reeval'?'<span class="badge b-caution2">재평가</span>':''}
+        <span class="mono">가능성×중대성 ${r.f}×${r.s} → 개선후 ${r.after||'-'}</span>
+        <span>${esc(r.done?('완료 '+r.done):(r.plan?('예정 '+r.plan):''))}</span><span>사진: ${ph}</span>
+        ${r.flag?'<span style="color:#B7791F;font-weight:700;">⚠ 비슷한 기존 건이 있습니다 — 아래에서 골라 주세요</span>':''}
+      </div>
+      <div class="rk-cmp">${rkCmpHtml(r, risks)}</div>
+      <select class="rk-dec" data-i="${i}" style="width:100%;margin-top:8px;">${rkDecOptions(r, risks)}</select>
+    </div>`;
   }).join('');
   showModal(`
     <div class="modal-head"><h3>미리보기 — ${esc(RK_STATE.fileName)}</h3><button class="x-btn" data-close>✕</button></div>
@@ -5181,9 +5191,7 @@ function renderHwpxPreview(){
         <label style="margin-left:14px;"><input type="checkbox" id="rkDoBase" checked> 기본 항목 가져오기</label>
         <label style="margin-left:10px;"><input type="checkbox" id="rkDoImp" checked> 개선 건 가져오기</label>
       </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th class="tight">#</th><th>공정·세부작업</th><th>위험요인 / 감소대책</th><th class="tight">가능성×중대성→개선후</th><th class="tight">완료/예정</th><th class="tight">사진</th><th>어떻게 할까요?</th></tr></thead>
-        <tbody>${rowsHtml}</tbody></table></div>
+      <div id="rkList">${rowsHtml}</div>
       <p class="hint" style="margin-top:8px;">같은 건이라도 글자가 달라졌을 수 있어, 비슷한 기존 건은 직접 고르게 했습니다. 기존 건을 "갱신"하면 위험요인·대책·점수·완료일·담당자 등은 한글 파일 기준으로 바뀌고, 신고자·사고연계·접수일·이미 있는 사진은 그대로 둡니다.</p>
       <div id="rkProg" class="hint" style="margin-top:8px;font-weight:700;"></div>
     </div>
@@ -5204,8 +5212,8 @@ function renderHwpxPreview(){
   };
   document.querySelectorAll('.rk-dec').forEach(sel=> sel.addEventListener('change', ()=>{
     const r = plan.imp[Number(sel.dataset.i)]; r.dec = sel.value;
-    const ex = sel.value.startsWith('upd:') ? risks[sel.value.slice(4)] : null;
-    sel.parentElement.querySelector('.rk-ex').textContent = ex ? ('기존: '+(ex.hazard||'')) : '';
+    const card = sel.closest('.rk-card'); card.querySelector('.rk-cmp').innerHTML = rkCmpHtml(r, risks);
+    if(sel.value!=='') card.style.background = '#fff';
     refresh();
   }));
   document.getElementById('rkDept').addEventListener('change', e=>{ RK_STATE.opt.dept = e.target.value; refresh(); });
@@ -5420,22 +5428,20 @@ function renderRiskInfo(){
       <span class="hint">한글 위험성평가의 「평가대상 선정 및 안전보건정보조사」 표에 들어갈 값입니다. 설비·화학물질은 한글 양식 그대로 쓰고, 여기서는 연도별로 바뀌는 값만 관리합니다.</span>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>부서</th><th>근로자 수 (직접 입력)</th><th>평가일시</th><th>재해통계 — 최근 5년 산재 건수 (자동)</th></tr></thead>
+      <thead><tr><th>부서</th><th>근로자 수 (직접 입력)</th><th>재해통계 — 최근 5년 산재 건수 (자동)</th></tr></thead>
       <tbody>${RK_DEPTS.map(d=>{
         const cur = info[`${year}_${d}`] || {};
         const prevY = info[`${year-1}_${d}`] || {};
         return `<tr><td class="cell-strong">${d}</td>
           <td><div style="display:flex;gap:6px;align-items:center;"><input type="number" min="0" class="rk-workers" data-d="${d}" value="${cur.workers!=null?cur.workers:''}" placeholder="${prevY.workers!=null?('전년 '+prevY.workers):'명'}" style="width:110px;"> 명
             <button class="btn btn-sm rk-workers-save" data-d="${d}">저장</button></div></td>
-          <td><input type="date" class="rk-evaldate" data-d="${d}" value="${esc(cur.evalDate||'')}"></td>
           <td class="mono" style="font-size:12.5px;">${esc(rkInjuryStats(d, year))}</td></tr>`;
       }).join('')}</tbody></table></div>
     <p class="hint" style="margin-top:8px;">재해통계는 <b>사고접수에서 "산재 처리 건"으로 표시한 건</b>만, 사고 발생 연도·공정의 소속 부서 기준으로 자동 집계합니다(모든 재해가 아닙니다). 근로자 수를 비워 두면 한글에는 빈칸으로 나갑니다.</p>`;
   document.getElementById('rkInfoYear').addEventListener('change', e=>{ State.filters.risksInfoYear = e.target.value; renderRiskInfo(); });
   area.querySelectorAll('.rk-workers-save').forEach(b=> b.addEventListener('click', async ()=>{
     const d = b.dataset.d; const v = area.querySelector(`.rk-workers[data-d="${d}"]`).value;
-    const ed = area.querySelector(`.rk-evaldate[data-d="${d}"]`).value;
-    await DataStore.update(PATHS.riskInfo, `${year}_${d}`, { year, dept:d, workers: v===''? null : Number(v), evalDate: ed||null, updatedAt:Date.now() });
+    await DataStore.update(PATHS.riskInfo, `${year}_${d}`, { year, dept:d, workers: v===''? null : Number(v), updatedAt:Date.now() });
     toast(`${d} ${year}년 근로자 수를 저장했습니다`);
   }));
 }
@@ -5580,7 +5586,7 @@ async function hwpxBuild(dept, year, rows){
   const byProc = {};
   rows.forEach(r=>{ (byProc[r.proc] = byProc[r.proc]||[]).push(r); });
   const names = Object.keys(byProc).sort((a,b)=>{ const ia=procOrder.indexOf(a), ib=procOrder.indexOf(b); if(ia<0&&ib<0) return (byProc[a][0].procSeq-byProc[b][0].procSeq); if(ia<0) return 1; if(ib<0) return -1; return ia-ib; });
-  const dateTxt = info.evalDate ? `평가일시: ${hwYMD(info.evalDate)}` : '평가일시: ';
+  const dateTxt = `평가일시: ${hwYMD(todayStr())}`;   // 다운로드한 날짜
   const photoItems = []; let num = 0;
   names.forEach((name, ni)=>{
     const src = pairs.find(p=>p.name===name) || pairs[0];
@@ -5598,7 +5604,7 @@ async function hwpxBuild(dept, year, rows){
     list.forEach(r=>{
       const isYear = r.kind!=='plain';
       let note = r.note || '';
-      if(r.rec && r.kind!=='yellow' && (r.rec.photoBefore||r.rec.photoAfter)){ num++; note = String(num); photoItems.push({num, r}); }
+      if(r.rec && r.kind!=='yellow'){ /* 사진이 없어도 그 해 평가한 건은 사진표를 만든다(사진 칸은 빈칸) */ num++; note = String(num); photoItems.push({num, r}); }
       const tr = secDoc.importNode(T[r.kind], true);
       setAddrRow(tr, ri);
       const cm = cellMap(tr);
