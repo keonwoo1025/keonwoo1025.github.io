@@ -1696,6 +1696,10 @@ const PATHS = {
   ppeItems:'ppe_items',     // 품목 마스터 (종류별 인증번호·단가 이력)
   ppeIssues:'ppe_issues',   // 지급 기록 (월 일괄 지급 + 요청 시 지급)
   ppeConfig:'ppe_config',   // 지급 단위(공정)·현행 기준표·인원·인당 기준(안) (main 한 건)
+  // 위험성평가 — 한글 가져오기용 (쓰기는 마스터 전용)
+  riskBase:'risk_base',             // 기본 평가 항목(개선 건이 아닌 평가표 행, 예: 25년) — 개선 현황·통계에는 섞이지 않음
+  riskInfo:'risk_info',             // 평가대상 선정·안전보건정보조사 — 연도_부서별 근로자 수
+  riskImportLog:'risk_import_log',  // 한글 가져오기 기록(되돌리기용)
 };
 
 // 각 메뉴(뷰)를 열 때 실제로 필요한 데이터 경로 매핑 — 방문한 메뉴의 경로만 그때 구독해서
@@ -2103,13 +2107,14 @@ document.getElementById('views').innerHTML = `
 const TRASH_PATH = 'trash';
 const TRASH_DAYS = 30;
 const TRASH_DAY_MS = 86400000;
-const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', incidents:'사고접수', s5s:'3정5S' };
+const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', riskBase:'위험성평가 기본항목', incidents:'사고접수', s5s:'3정5S' };
 const TrashState = { items:null, filter:'전체', listening:false };
 function trashSummary(kind, d){
   d = d || {};
   const cut = (x,n)=> { x = String(x==null?'':x).replace(/\s+/g,' ').trim(); return x.length>n ? x.slice(0,n)+'…' : x; };
   if(kind==='permits') return cut([d.company, d.workContent].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
   if(kind==='risks') return cut([d.process, (typeof cleanHazardTextForExport==='function' ? cleanHazardTextForExport(d.hazard||'') : (d.hazard||''))].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
+  if(kind==='riskBase') return cut([d.evalYear?d.evalYear+'년':'', d.process, d.hazard].filter(Boolean).join(' · '),60);
   if(kind==='incidents') return cut([String(d.datetime||'').replace('T',' ').slice(0,16), d.process, d.description].filter(Boolean).join(' · '),70) + (d.injuredPerson?` / 사고자 ${d.injuredPerson}`:'');
   if(kind==='s5s') return cut([d.location, d.problem].filter(Boolean).join(' · '),60);
   return '';
@@ -4002,6 +4007,7 @@ function generatePermitDocx(p){
 ============================================================= */
 function riskKindNow(){
   const mgr = State.mode==='admin' || State.mode==='dept';
+  if(State.mode==='admin' && State.filters.risksKind==='정보') return '정보';
   return (mgr && State.filters.risksKind==='수시') ? '수시' : '정기';
 }
 function getFilteredRisksList(){
@@ -4010,24 +4016,31 @@ function getFilteredRisksList(){
   const deptFilter = State.filters.risksDept || '전체';
   const yearFilter = State.filters.risksYear || '전체';
   const searchQ = (State.filters.risksSearch||'').trim().toLowerCase();
+  const isMgr = State.mode==='admin' || State.mode==='dept';
   const allRisks = objToArr(DataStore.get(PATHS.risks));
   const arr = allRisks.slice().sort((a,b)=> new Date(riskSortDate(b)) - new Date(riskSortDate(a)) || (b.createdAt||0)-(a.createdAt||0));
-  let f = filter==='전체' ? arr : arr.filter(r=>r.status===filter);
+  // 기본 평가 항목(한글에서 가져온 전년도 평가표 행) — 정기 탭에서 관리자만 봄. 공정·세부작업 순서(seq)대로 개선 건 뒤에 붙임
+  const baseArr = (isMgr && riskKindNow()==='정기') ? riskBaseArr().sort((a,b)=> (RK_DEPTS.indexOf(a.dept)-RK_DEPTS.indexOf(b.dept)) || (a.seq||0)-(b.seq||0)) : [];
+  const run = (list)=>{
+    let f = filter==='전체' ? list : list.filter(r=>r.status===filter);
+    if(processFilter!=='전체') f = f.filter(r=>r.process===processFilter);
+    if(deptFilter!=='전체') f = f.filter(r=> PROCESS_TO_DEPT[r.process]===deptFilter);
+    if(yearFilter!=='전체') f = f.filter(r=> (r.createdAt||r.evalYear) && riskYearOf(r)===Number(yearFilter));
+    if(searchQ){
+      f = f.filter(r=>
+        (r.hazard||'').toLowerCase().includes(searchQ) ||
+        (r.task||'').toLowerCase().includes(searchQ) ||
+        (r.measures||'').toLowerCase().includes(searchQ) ||
+        (r.reporter||'').toLowerCase().includes(searchQ) ||
+        (r.process||'').toLowerCase().includes(searchQ)
+      );
+    }
+    return f;
+  };
   // 정기(전체 — 사고 접수 시 자동 등록) / 수시(사고접수 관리에서 조사표 체크된 건만) — 수시 탭은 관리자만
-  if(riskKindNow()==='수시') f = f.filter(adhocIsRisk);
-  if(processFilter!=='전체') f = f.filter(r=>r.process===processFilter);
-  if(deptFilter!=='전체') f = f.filter(r=> PROCESS_TO_DEPT[r.process]===deptFilter);
-  if(yearFilter!=='전체') f = f.filter(r=> r.createdAt && new Date(riskRegMs(r)).getFullYear()===Number(yearFilter));
-  if(searchQ){
-    f = f.filter(r=>
-      (r.hazard||'').toLowerCase().includes(searchQ) ||
-      (r.task||'').toLowerCase().includes(searchQ) ||
-      (r.measures||'').toLowerCase().includes(searchQ) ||
-      (r.reporter||'').toLowerCase().includes(searchQ) ||
-      (r.process||'').toLowerCase().includes(searchQ)
-    );
-  }
-  return f;
+  let main = arr;
+  if(riskKindNow()==='수시') main = main.filter(adhocIsRisk);
+  return run(main).concat(run(baseArr));
 }
 
 function renderRisks(){
@@ -4038,18 +4051,28 @@ function renderRisks(){
   const deptFilter = State.filters.risksDept || '전체';
   const viewMode = State.filters.risksView || 'table';
   const isManager = State.mode==='admin' || State.mode==='dept';
+  if(isManager) ensurePathsSubscribed([PATHS.riskBase]);
   const allRisks = objToArr(DataStore.get(PATHS.risks));
-  const riskYears = Array.from(new Set(allRisks.filter(r=>r.createdAt).map(r=> new Date(riskRegMs(r)).getFullYear()))).sort((a,b)=>b-a);
+  const baseForYears = (isManager && riskKindNow()==='정기') ? riskBaseArr() : [];
+  const riskYears = Array.from(new Set(allRisks.filter(r=>r.createdAt||r.evalYear).concat(baseForYears).map(r=> riskYearOf(r)).filter(Boolean))).sort((a,b)=>b-a);
   if(State.filters.risksYear===undefined){
     const thisYear = new Date().getFullYear();
     State.filters.risksYear = riskYears.includes(thisYear) ? String(thisYear) : (riskYears[0] ? String(riskYears[0]) : '전체');
   }
   const yearFilter = State.filters.risksYear;
 
+  if(riskKindNow()==='정보'){
+    el.innerHTML = `<div class="toolbar"><div class="tabs" id="riskKindTabs">
+        ${['정기','수시','정보'].map(k=>`<button class="tab ${riskKindNow()===k?'active':''}" data-k="${k}">${k==='정보'?'평가대상·정보조사':k+' 위험성평가'}</button>`).join('')}
+      </div></div><div id="riskInfoArea"></div>`;
+    el.querySelectorAll('#riskKindTabs .tab').forEach(b=>b.addEventListener('click', ()=>{ State.filters.risksKind = b.dataset.k; renderRisks(); }));
+    renderRiskInfo();
+    return;
+  }
   el.innerHTML = `
     <div class="toolbar" style="flex-wrap:wrap;row-gap:8px;">
       ${isManager ? `<div class="tabs" id="riskKindTabs">
-        ${['정기','수시'].map(k=>`<button class="tab ${riskKindNow()===k?'active':''}" data-k="${k}">${k} 위험성평가</button>`).join('')}
+        ${(State.mode==='admin'?['정기','수시','정보']:['정기','수시']).map(k=>`<button class="tab ${riskKindNow()===k?'active':''}" data-k="${k}">${k==='정보'?'평가대상·정보조사':k+' 위험성평가'}</button>`).join('')}
       </div>` : ''}
       <div class="tabs" id="riskTabs">
         ${['전체','완료','일부개선완료'].map(s=>`<button class="tab ${filter===s?'active':''}" data-s="${s}">${s==='전체'?t('tab_all'):statusLabel(s)}</button>`).join('')}
@@ -4070,6 +4093,7 @@ function renderRisks(){
         <button class="btn btn-sm" id="galleryToggleBtn">${viewMode==='table' ? icon('alert-triangle',14)+' '+t('btn_gallery_view') : icon('grid',14)+' '+t('btn_table_view')}</button>
         ${isManager && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="printRisksBtn">${icon('file-check',14)} ${t('btn_print')}</button>` : ''}
         ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} <span id="excelRisksLbl">${riskKindNow()==='수시' ? '수시 양식 다운로드' : '다운로드'}</span></button>` : ''}
+        ${State.mode==='admin' && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="hwpxImportBtn">${icon('file-check',14)} 한글 올리기</button>` : ''}
         ${State.mode==='admin' ? `<button class="btn btn-sm" id="delRisksBtn" style="display:none;color:#B23A3A;border-color:#E3B5B5;">선택 삭제</button>` : ''}
         <button class="btn btn-primary" id="addRiskBtn">${icon('plus',15)} ${t('risks_add_btn')}</button>
       </div>
@@ -4110,14 +4134,15 @@ function renderRisks(){
       const checked = Array.from(document.querySelectorAll('.risk-row-check:checked')).map(cb=>cb.dataset.riskId);
       let list;
       if(checked.length){
-        const all = DataStore.get(PATHS.risks);
-        list = checked.map(id=> Object.assign({id}, all[id]));
+        list = checked.map(id=> riskLookup(id)).filter(Boolean);
       }else{
         list = getFilteredRisksList();
       }
       if(riskKindNow()==='수시'){ generateAdhocExcel(list); return; }
       openRiskDownloadChoice(list, checked.length>0);
     });
+    const impBtn = document.getElementById('hwpxImportBtn');
+    if(impBtn) impBtn.addEventListener('click', openHwpxImport);
     const delBtn = document.getElementById('delRisksBtn');
     if(delBtn) delBtn.addEventListener('click', async ()=>{
       const ids = Array.from(document.querySelectorAll('.risk-row-check:checked')).map(cb=>cb.dataset.riskId);
@@ -4126,7 +4151,8 @@ function renderRisks(){
       delBtn.disabled = true; delBtn.textContent = '삭제 중...';
       let okN = 0, failN = 0;
       for(const id of ids){
-        if(await trashMove('risks', PATHS.risks, id)) okN++; else failN++;
+        const isBaseRow = !!(DataStore.get(PATHS.riskBase)||{})[id] && !(DataStore.get(PATHS.risks)||{})[id];
+        if(isBaseRow ? await trashMove('riskBase', PATHS.riskBase, id) : await trashMove('risks', PATHS.risks, id)) okN++; else failN++;
       }
       toast(failN ? `${okN}건은 휴지통으로 이동했고, ${failN}건은 삭제하지 못했습니다` : `${okN}건을 휴지통으로 이동했습니다`);
       renderRisks();
@@ -4199,7 +4225,23 @@ function renderRisksResults(){
     body.innerHTML = `<tr><td colspan="${isManager?14:12}"><div class="empty"><span class="big">${icon('alert-triangle',22)}</span>${t('risks_empty')}</div></td></tr>`;
     return;
   }
-  body.innerHTML = filtered.map(r=>`
+  body.innerHTML = filtered.map(r=> r._base ? `
+    <tr style="background:#FAFBFC;">
+      ${isManager?`<td class="tight"><input type="checkbox" class="risk-row-check" data-risk-id="${r.id}"></td>`:''}
+      <td class="cell-strong">${esc(r.process||'-')}<div class="cell-sub">${esc(r.task||'')}</div></td>
+      <td style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(r.hazard||'-')}">${esc(r.hazard||'-')}</td>
+      <td class="tight mono">${r.frequency||0}</td>
+      <td class="tight mono">${r.severity||0}</td>
+      <td class="tight">${riskLevelBadge(r)}</td>
+      <td class="tight"><span style="color:var(--ink-faint);font-size:11.5px;">-</span></td>
+      <td style="max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${esc(r.measures||'-')}">${esc(r.measures||'-')}</td>
+      <td><span style="color:var(--ink-faint);font-size:11.5px;">-</span></td>
+      <td><span style="color:var(--ink-faint);font-size:11.5px;">-</span></td>
+      ${isManager?`<td>${esc(r.assignee||'-')}</td>`:''}
+      <td class="tight"><div style="font-size:11.5px;line-height:1.7;color:var(--ink-faint);">${esc(String(r.evalYear||''))}년 평가</div></td>
+      <td><span class="badge b-gray">기본평가</span></td>
+      <td class="tight row-btns"><button class="btn btn-sm" data-base-id="${r.id}">${t('btn_view')}</button></td>
+    </tr>` : `
     <tr>
       ${isManager?`<td class="tight"><input type="checkbox" class="risk-row-check" data-risk-id="${r.id}"></td>`:''}
       <td class="cell-strong">${newBadge(r, PATHS.risks)}${esc(r.process||'-')}<div class="cell-sub">${esc(r.task||'')}</div></td>
@@ -4218,6 +4260,7 @@ function renderRisksResults(){
     </tr>
   `).join('');
   body.querySelectorAll('[data-view-id]').forEach(b=> b.addEventListener('click', ()=> openRiskDetail(b.dataset.viewId)));
+  body.querySelectorAll('[data-base-id]').forEach(b=> b.addEventListener('click', ()=> openRiskBaseDetail(b.dataset.baseId)));
   bindImageZoom(body);
   const checkAll = document.getElementById('riskCheckAll');
   if(checkAll){
@@ -4411,14 +4454,14 @@ async function generateRiskExcel(list){
       // 그 외(제보로 직접 등록한 건)는 이 위험성평가 자체의 접수일(createdAt) 기준
       const linkedIncident = r.linkedIncidentId ? DataStore.get(PATHS.incidents)[r.linkedIncidentId] : null;
       // 접수일: 사고접수에서 자동연계된 건은 "사고 등록시각"이 아니라 "사고 발생일자(datetime)"를 써야 함
-      const receivedDate = linkedIncident ? (linkedIncident.datetime || linkedIncident.createdAt) : riskRegMs(r);
+      const receivedDate = r._base ? 0 : (linkedIncident ? (linkedIncident.datetime || linkedIncident.createdAt) : riskRegMs(r));
       return buildRow(6+idx, {
         B: String(idx+1),
         C: r.process||'',
         D: r.task||'',
         E: hazardCat,
         F: cleanHazardTextForExport(r.hazard),
-        G: '',
+        G: r.legalBasis||'',
         H: r.currentMeasures||'',
         I: '5X4', // "평가 척도" 칸 — 가능성(빈도) 1~5점 × 중대성(강도) 1~4점 척도임을 고정 표기
         J: r.frequency||'',
@@ -4428,7 +4471,7 @@ async function generateRiskExcel(list){
         N: afterScore,
         O: receivedDate ? fmtDate(receivedDate) : '',
         P: r.completedDate ? fmtDate(r.completedDate) : '',
-        Q: r.reporter||'',
+        Q: r.assignee||r.reporter||'',
       });
     }).join('');
 
@@ -4437,6 +4480,8 @@ async function generateRiskExcel(list){
     const endIdx = startIdx + endRowMatch.index + endRowMatch[0].length;
     xml = xml.slice(0, startIdx) + newRowsXml + xml.slice(endIdx);
     zip.file('xl/worksheets/sheet1.xml', xml);
+    toast('엑셀을 만드는 중입니다... (사진이 있으면 사진도 함께 넣습니다)');
+    const phRes = await riskExcelAddPhotoSheet(zip, list);
 
     const out = zip.generate({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(out);
@@ -4444,48 +4489,60 @@ async function generateRiskExcel(list){
     a.href = url; a.download = `위험성평가_${todayStr()}.xlsx`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(url), 5000);
+    if(phRes && phRes.n) toast(phRes.fail ? `엑셀 "사진" 시트에 사진 ${phRes.n}건을 넣었고, ${phRes.fail}장은 불러오지 못했습니다` : `엑셀 "사진" 시트에 개선 전·후 사진 ${phRes.n}건을 넣었습니다`);
   }catch(e){
     console.error(e);
     toast('문서 생성 중 오류가 발생했습니다.');
     return;
   }
-
-  // 사진은 엑셀 양식 칸에 직접 못 넣으니(원본 양식에 사진칸이 없음), 참고용으로 별도 zip 파일로 같이 내려받게 처리
-  if(typeof JSZip==='undefined') return;
-  const hasAnyPhoto = list.some(r=>r.photoBefore||r.photoAfter);
-  if(!hasAnyPhoto) return;
-  const byProcess = {};
-  list.forEach((r,idx)=>{
-    const key = r.process || '기타';
-    if(!byProcess[key]) byProcess[key] = [];
-    byProcess[key].push(r);
-  });
-  Object.keys(byProcess).forEach(proc=> byProcess[proc].forEach((r,idx)=>{ r._photoIdx = idx+1; }));
-  // 사진은 외부 저장소 주소(URL)로 저장되므로 주소에서 내려받아 zip에 넣는다(예전 방식인 data: 주소도 처리)
-  const zip2 = new JSZip();
-  let okPhoto = 0, failPhoto = 0;
-  toast('사진을 내려받는 중입니다...');
-  for(const proc of Object.keys(byProcess)){
-    const folder = zip2.folder(proc.replace(/[\\/:*?"<>|]/g,'_'));
-    for(const r of byProcess[proc]){
-      for(const [src, label] of [[r.photoBefore,'개선전'],[r.photoAfter,'개선후']]){
-        if(!src) continue;
-        const ph = await adhocPhotoBytes(src);
-        if(!ph){ failPhoto++; continue; }
-        folder.file(`${proc.replace(/[\\/:*?"<>|]/g,'_')}_${r._photoIdx}_${label}.${ph.ext==='png'?'png':'jpg'}`, ph.bytes);
-        okPhoto++;
-      }
+}
+// 엑셀 안에 "사진" 시트를 만들어 개선 전·후 사진을 칸에 맞춰 넣는다 (정기 양식 시트는 그대로 둠)
+async function riskExcelAddPhotoSheet(zip, list){
+  const items = (list||[]).map((r,i)=>({r, no:i+1})).filter(x=>!x.r._base && (x.r.photoBefore||x.r.photoAfter));
+  if(!items.length) return {n:0, fail:0};
+  const W = {A:6,B:12,C:16,D:36,E:34,F:34};
+  const px = c=> Math.round((W[c]*7+5)*9525);
+  const ROW_PT = 150, pad = 76200;
+  const esc2 = v=> xlsxEscInline(v);
+  const cell = (ref, st, v)=> (v===''||v==null) ? `<c r="${ref}" s="${st}"/>` : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc2(v)}</t></is></c>`;
+  let rowsXml = `<row r="1" ht="22" customHeight="1">${['A','B','C','D','E','F'].map((c,i)=>cell(c+'1', 8, ['순번','공정','세부작업','위험요인','개선 전 사진','개선 후 사진'][i])).join('')}</row>`;
+  let anchors = '', drRels = '', fail = 0, imgSeq = 0, nShown = 0; const exts = new Set();
+  let rowNo = 1;
+  for(const it of items){
+    rowNo++; nShown++;
+    const r = it.r;
+    rowsXml += `<row r="${rowNo}" ht="${ROW_PT}" customHeight="1">${cell('A'+rowNo,9,String(it.no))}${cell('B'+rowNo,10,r.process||'')}${cell('C'+rowNo,10,r.task||'')}${cell('D'+rowNo,10,cleanHazardTextForExport(r.hazard))}${cell('E'+rowNo,10,'')}${cell('F'+rowNo,10,'')}</row>`;
+    for(const [src, colIdx, colL] of [[r.photoBefore,4,'E'],[r.photoAfter,5,'F']]){
+      if(!src) continue;
+      const pb = await adhocPhotoBytes(src);
+      if(!pb){ fail++; continue; }
+      imgSeq++; exts.add(pb.ext);
+      const name = `rimg${imgSeq}.${pb.ext}`;
+      zip.file('xl/media/'+name, pb.bytes);
+      const cw = px(colL), ch = ROW_PT*12700;
+      const sc = Math.min((cw-2*pad)/pb.w, (ch-2*pad)/pb.h);
+      const cx = Math.round(pb.w*sc), cy = Math.round(pb.h*sc);
+      drRels += `<Relationship Id="rId${imgSeq}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/>`;
+      anchors += `<xdr:oneCellAnchor><xdr:from><xdr:col>${colIdx}</xdr:col><xdr:colOff>${Math.round((cw-cx)/2)}</xdr:colOff><xdr:row>${rowNo-1}</xdr:row><xdr:rowOff>${Math.round((ch-cy)/2)}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${imgSeq+1}" name="사진${imgSeq}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${imgSeq}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
     }
   }
-  if(okPhoto===0){ toast('사진을 불러오지 못해 사진 파일은 만들지 못했습니다'); return; }
-  zip2.generateAsync({type:'blob'}).then(blob=>{
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `위험성평가_사진_${todayStr()}.zip`;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url), 5000);
-    toast(failPhoto ? `사진 ${okPhoto}장은 zip으로 내려받았고, ${failPhoto}장은 불러오지 못했습니다` : `사진 ${okPhoto}장을 별도 zip 파일로 함께 다운로드합니다`);
-  });
+  const cols = ['A','B','C','D','E','F'].map((c,i)=>`<col min="${i+1}" max="${i+1}" width="${W[c]}" customWidth="1"/>`).join('');
+  zip.file('xl/worksheets/sheet2.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:F${rowNo}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${rowsXml}</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/><drawing r:id="rId1"/></worksheet>`);
+  zip.file('xl/worksheets/_rels/sheet2.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing2.xml"/></Relationships>`);
+  zip.file('xl/drawings/drawing2.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${anchors}</xdr:wsDr>`);
+  zip.file('xl/drawings/_rels/drawing2.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${drRels}</Relationships>`);
+  let wb = zip.file('xl/workbook.xml').asText();
+  wb = wb.replace('</sheets>', '<sheet name="사진" sheetId="2" state="visible" r:id="rId9"/></sheets>');
+  zip.file('xl/workbook.xml', wb);
+  let rels = zip.file('xl/_rels/workbook.xml.rels').asText();
+  rels = rels.replace('</Relationships>', '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/></Relationships>');
+  zip.file('xl/_rels/workbook.xml.rels', rels);
+  let ct = zip.file('[Content_Types].xml').asText();
+  ct = ct.replace('</Types>', '<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>');
+  if(exts.has('png') && !/Extension="png"/.test(ct)) ct = ct.replace('</Types>','<Default Extension="png" ContentType="image/png"/></Types>');
+  if(exts.has('jpeg') && !/Extension="jpeg"/.test(ct)) ct = ct.replace('</Types>','<Default Extension="jpeg" ContentType="image/jpeg"/></Types>');
+  zip.file('[Content_Types].xml', ct);
+  return {n:nShown, fail};
 }
 
 // 정기 위험성평가 다운로드 — 형식 선택 팝업 (한글은 양식 파일을 받은 뒤 추가 예정)
@@ -4496,13 +4553,15 @@ function openRiskDownloadChoice(list, isSelected){
     <div class="modal-body">
       <p class="hint" style="margin-bottom:12px;">${isSelected?`선택한 ${list.length}건`:`현재 목록 전체 ${list.length}건`}을 내려받습니다.</p>
       <div style="display:grid;gap:10px;">
-        <button class="btn btn-primary" id="dlXlsxBtn" style="padding:14px;text-align:left;"><b>엑셀 (.xlsx)</b><br><span style="font-weight:400;font-size:12px;">공식 양식 구조 · 사진은 별도 zip으로 함께 내려받습니다</span></button>
+        <button class="btn btn-primary" id="dlXlsxBtn" style="padding:14px;text-align:left;"><b>엑셀 (.xlsx)</b><br><span style="font-weight:400;font-size:12px;">공식 양식 구조 · 개선 전·후 사진은 엑셀의 "사진" 시트에 함께 들어갑니다</span></button>
         <button class="btn" id="dlHwpxBtn" disabled style="padding:14px;text-align:left;opacity:.55;cursor:not-allowed;"><b>한글 (.hwpx)</b><br><span style="font-weight:400;font-size:12px;">준비 중</span></button>
+        <button class="btn" id="dlPhotoBtn" style="padding:14px;text-align:left;"><b>사진만 (.zip)</b><br><span style="font-weight:400;font-size:12px;">공정별 폴더에 개선 전·후 사진만 담아 내려받습니다</span></button>
       </div>
     </div>
     <div class="modal-foot"><button class="btn" data-close>${t('btn_cancel')}</button></div>
   `);
   document.getElementById('dlXlsxBtn').addEventListener('click', ()=>{ closeModal(); generateRiskExcel(list); });
+  document.getElementById('dlPhotoBtn').addEventListener('click', ()=>{ closeModal(); downloadRiskPhotosZip(list); });
 }
 
 // ===== 위험요인 분류 (수시 조사표 양식의 「유해·위험 요인 파악」 목록 기준 — 정기·수시 공통) =====
@@ -4817,6 +4876,591 @@ async function adhocBuildBook(allRows){
 }
 
 
+/* ============================================================
+   위험성평가 — 기본 평가 항목(전년도 등) · 한글(.hwpx) 가져오기 · 평가대상/정보조사   (마스터 전용 · 한국어만)
+   - risk_base : 개선 건이 아닌 평가표 행(예: 25년 기본 평가 항목). 개선 현황·통계·알림에는 섞이지 않는다.
+   - risk_assessments : 개선 건(26년 등). 한글에서 가져온 건은 evalYear·seq·legalBasis 등을 함께 저장.
+   - risk_info : 평가대상 선정·안전보건정보조사 — 연도·부서별 근로자 수 (재해통계는 사고접수 산재 건에서 자동 집계)
+   - risk_import_log : 가져오기 기록(되돌리기용)
+============================================================= */
+const RK_DEPTS = ['생산부','품질관리부','관리부'];
+const RK_HW_DEPT = { '품질':'품질관리부', '관리':'관리부', '생산':'생산부' };
+const RK_BLUE = '#DFE6F7', RK_YELLOW = '#FFF7CC';
+const HWX = { P:'http://www.hancom.co.kr/hwpml/2011/paragraph', H:'http://www.hancom.co.kr/hwpml/2011/head', C:'http://www.hancom.co.kr/hwpml/2011/core' };
+
+// 비교용 정규화(앞의 "-", 공백, 기호 제거) · 글자 유사도(2글자 조각 기준)
+function rkNorm(s){ return String(s==null?'':s).replace(/^[\s\-–·•]+/,'').replace(/[^0-9A-Za-z\u3131-\u318E\uAC00-\uD7A3]+/g,'').toLowerCase(); }
+function rkSim(a,b){
+  a = rkNorm(a); b = rkNorm(b);
+  if(!a || !b) return 0; if(a===b) return 1;
+  const bg = s=>{ const m={}; for(let i=0;i<s.length-1;i++){ const k=s.substr(i,2); m[k]=(m[k]||0)+1; } return m; };
+  const A = bg(a), B = bg(b); let n=0, ta=0, tb=0;
+  for(const k in A){ ta += A[k]; if(B[k]) n += Math.min(A[k], B[k]); }
+  for(const k in B) tb += B[k];
+  return (ta+tb) ? 2*n/(ta+tb) : 0;
+}
+function rkClean(o){ const r={}; Object.keys(o).forEach(k=>{ const v=o[k]; if(v!==undefined && v!==null && !(typeof v==='number' && isNaN(v))) r[k]=v; }); return r; }
+function rkNewId(){ return 'id_' + Date.now() + '_' + Math.floor(Math.random()*1000000); }
+function riskYearOf(r){
+  if(r && r.evalYear) return Number(r.evalYear);
+  return (r && r.createdAt) ? new Date(riskRegMs(r)).getFullYear() : 0;
+}
+function riskBaseArr(){ return objToArr(DataStore.get(PATHS.riskBase)).map(b=> Object.assign({}, b, {_base:true, status:'기본평가'})); }
+function riskLookup(id){
+  const r = (DataStore.get(PATHS.risks)||{})[id];
+  if(r) return Object.assign({id}, r);
+  const b = (DataStore.get(PATHS.riskBase)||{})[id];
+  return b ? Object.assign({id, _base:true, status:'기본평가'}, b) : null;
+}
+function rkMapCategory(cat){
+  const c = String(cat||'').replace(/\s+/g,'').replace(/요인$/,'');
+  if(!c) return '';
+  return Object.keys(HAZARD_SUBCATEGORIES).find(k=> k.startsWith(c)) || '';
+}
+async function riskBulkSet(path, map){ // {id:{필드들}} 를 필드 단위로 합쳐서 저장(덮어쓰기 아님)
+  const ids = Object.keys(map);
+  if(!ids.length) return;
+  if(db){
+    for(let i=0;i<ids.length;i+=150){
+      const up = {};
+      ids.slice(i,i+150).forEach(id=>{ Object.entries(map[id]).forEach(([k,v])=>{ up[id+'/'+k] = v; }); });
+      await db.ref(path).update(up);
+    }
+  }else{
+    for(const id of ids) await DataStore.update(path, id, map[id]);
+  }
+}
+
+/* ---------- 한글(.hwpx) 읽기 ---------- */
+function hwxKids(el, name){ return Array.from(el.children).filter(c=>c.localName===name); }
+function hwxText(tc){
+  const out = Array.from(tc.getElementsByTagNameNS(HWX.P,'p')).map(p=> Array.from(p.getElementsByTagNameNS(HWX.P,'t')).map(t=>t.textContent).join(''));
+  return out.join('\n').replace(/[ \t]+\n/g,'\n').replace(/\n{2,}/g,'\n').trim();
+}
+function hwxTaskOne(s){ // 세로로 줄바꿈된 칸("환경\n정리")은 붙이고, 서로 다른 항목("1라인\n3라인")은 " / "로 이음
+  const ls = String(s||'').split('\n').map(x=>x.trim()).filter(Boolean);
+  if(ls.length<=1) return ls[0]||'';
+  return ls.every(x=>x.length<=3 && !/\d/.test(x)) ? ls.join('') : ls.join(' / ');
+}
+function hwxDashStrip(s){ return String(s||'').split('\n').map(l=>l.replace(/^\s*-\s*/,'').trim()).filter(Boolean).join('\n'); }
+function hwxMD(s, year){ // "11.04" → "2026-11-04"
+  const m = /^\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})\s*\.?\s*$/.exec(String(s||''));
+  if(!m) return '';
+  return `${year}-${String(m[1]).padStart(2,'0')}-${String(m[2]).padStart(2,'0')}`;
+}
+function hwxImgInfo(bytes){ // PNG 크기 확인 — 시스템이 만들어 넣은 그림(800×995 png)은 사진이 아님
+  if(bytes.length>24 && bytes[0]===0x89 && bytes[1]===0x50){
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return {ext:'png', w:dv.getUint32(16), h:dv.getUint32(20)};
+  }
+  return {ext:'other', w:0, h:0};
+}
+async function hwpxParse(file){
+  const buf = await file.arrayBuffer();
+  const zip = new PizZip(buf);
+  const secF = zip.file('Contents/section0.xml'), hdrF = zip.file('Contents/header.xml'), hpfF = zip.file('Contents/content.hpf');
+  if(!secF || !hdrF) throw new Error('한글(.hwpx) 파일이 아니거나 구조가 달라 읽을 수 없습니다');
+  const dp = new DOMParser();
+  const hdr = dp.parseFromString(hdrF.asText(), 'application/xml');
+  const sec = dp.parseFromString(secF.asText(), 'application/xml');
+  const fillOf = {};
+  Array.from(hdr.getElementsByTagNameNS(HWX.H,'borderFill')).forEach(b=>{
+    const w = b.getElementsByTagNameNS(HWX.C,'winBrush')[0];
+    fillOf[b.getAttribute('id')] = w ? String(w.getAttribute('faceColor')||'').toUpperCase() : '';
+  });
+  const hrefOf = {};
+  if(hpfF){
+    const hpf = dp.parseFromString(hpfF.asText(), 'application/xml');
+    Array.from(hpf.getElementsByTagName('*')).filter(e=>e.localName==='item').forEach(e=>{ hrefOf[e.getAttribute('id')] = e.getAttribute('href'); });
+  }
+  const out = { rows:[], photos:[], dept:'', evalYear:0, procCount:0, zip, hrefOf };
+  const root = sec.documentElement;
+  let seq = 0, procSeq = 0;
+  Array.from(root.children).forEach(k=>{
+    const tbl = k.getElementsByTagNameNS(HWX.P,'tbl')[0];
+    if(!tbl) return;
+    const cc = tbl.getAttribute('colCnt');
+    const trs = hwxKids(tbl,'tr');
+    const cellsOf = tr=>{ const m={}; hwxKids(tr,'tc').forEach(tc=>{ const a=hwxKids(tc,'cellAddr')[0]; if(a) m[Number(a.getAttribute('colAddr'))] = tc; }); return m; };
+    if(cc==='10' && !out.dept){
+      const c0 = cellsOf(trs[0]); const nm = c0[1] ? hwxText(c0[1]) : '';
+      out.dept = RK_HW_DEPT[nm.replace(/\s+/g,'')] || '';
+    }else if(cc==='16'){
+      const c0 = cellsOf(trs[0]);
+      const proc = c0[0] ? hwxText(c0[0]).replace(/^작업공정명\s*[:：]?\s*/,'').trim() : '';
+      const dt = c0[10] ? hwxText(c0[10]) : '';
+      const ym = /(\d{4})/.exec(dt); if(ym && !out.evalYear) out.evalYear = Number(ym[1]);
+      procSeq++;
+      for(let ri=3; ri<trs.length; ri++){
+        const cs = cellsOf(trs[ri]);
+        const g = c=> cs[c] ? hwxText(cs[c]) : '';
+        const hazard = g(3);
+        if(!hazard) continue;
+        const fills = Object.values(cs).map(tc=> fillOf[tc.getAttribute('borderFillIDRef')]||'');
+        const isBlue = fills.includes(RK_BLUE), isYellow = fills.includes(RK_YELLOW);
+        seq++;
+        out.rows.push({ proc, procSeq, seq, task:hwxTaskOne(g(0)), hwTask:g(0), cat:g(1), sub:g(2), hazard, basis:g(5), cur:hwxDashStrip(g(6)),
+          f:Number(g(7))||0, s:Number(g(8))||0, rk:Number(g(9))||0, meas:g(10), after:Number(g(11))||0,
+          plan:g(12), done:g(13), who:g(14), note:g(15), kind: isYellow ? 'reeval' : (isBlue ? 'improve' : 'base') });
+      }
+    }else if(cc==='9' && trs.length===9){
+      const t = (ri,c)=>{ const m=cellsOf(trs[ri]); return m[c] ? hwxText(m[c]) : ''; };
+      const pics = {};
+      const m5 = cellsOf(trs[5]);
+      Object.keys(m5).forEach(c=>{
+        const p = m5[c].getElementsByTagNameNS(HWX.P,'pic')[0];
+        const im = p ? p.getElementsByTagNameNS(HWX.C,'img')[0] : null;
+        if(im) pics[c] = im.getAttribute('binaryItemIDRef');
+      });
+      const head = t(0,1);
+      const mg = /관리감독자[^:：]*[:：]\s*([^\/]*?)\s*\/\s*신청자\s*[:：]\s*(.*)$/.exec(head.replace(/\n/g,' '));
+      out.photos.push({ proc:t(2,1).replace(/\n/g,' / '), hazard:hwxDashStrip(t(2,2)), meas:t(2,5), mgr:mg?mg[1].trim():'', applicant:mg?mg[2].trim():'',
+        bf:Number(t(7,2))||0, bs:Number(t(7,3))||0, af:Number(t(7,6))||0, as:Number(t(7,7))||0, law:t(8,1).replace(/^[⇨\s]+/,''),
+        imgBefore:pics[2]||'', imgAfter:pics[6]||'', used:false });
+    }
+  });
+  out.procCount = procSeq;
+  return out;
+}
+function hwpxImageBytes(parsed, imgId){
+  const href = parsed.hrefOf[imgId]; if(!href) return null;
+  const f = parsed.zip.file(href); if(!f) return null;
+  const bytes = f.asUint8Array();
+  const info = hwxImgInfo(bytes);
+  const ext = (/\.(\w+)$/.exec(href)||[])[1] || 'jpg';
+  const illust = info.ext==='png' && info.w===800 && info.h===995; // 시스템에서 그려 넣은 설명용 그림
+  return { bytes, ext, illust };
+}
+
+/* ---------- 가져오기 계획(미리보기) ---------- */
+function rkBuildPlan(parsed, opt){
+  const evalYear = opt.evalYear, baseYear = opt.baseYear, dept = opt.dept;
+  const risks = DataStore.get(PATHS.risks) || {};
+  const baseEx = DataStore.get(PATHS.riskBase) || {};
+  // 26년 건과 사진표 연결: 위험요인 글자 → 공정+세부작업 → 비슷한 글자 순서
+  const imp = parsed.rows.filter(r=>r.kind!=='base');
+  imp.forEach(r=>{
+    const nh = rkNorm(r.hazard);
+    let ph = parsed.photos.find(p=>!p.used && rkNorm(p.hazard)===nh);
+    if(!ph){
+      let best=null, bs=0.6;
+      parsed.photos.forEach(p=>{ if(p.used) return; const sc = rkSim(p.hazard, r.hazard); if(sc>bs){ bs=sc; best=p; } });
+      ph = best;
+    }
+    if(ph){ ph.used = true; r.photo = ph; } else r.photo = null;
+  });
+  // 기존 건 후보
+  const pairs = [];
+  imp.forEach((r,i)=>{
+    r.hwKey = [dept, evalYear, rkNorm(r.proc), rkNorm(r.hazard)].join('|');
+    r.cands = Object.entries(risks).filter(([id,x])=> x && x.process===r.proc).map(([id,x])=>{
+      let sc = rkSim(r.hazard, x.hazard);
+      if(x.hwKey && x.hwKey===r.hwKey) sc = 1;
+      return {id, x, sc};
+    }).sort((a,b)=>b.sc-a.sc).slice(0,6);
+    r.cands.forEach(c=> pairs.push({i, id:c.id, sc:c.sc}));
+  });
+  pairs.sort((a,b)=>b.sc-a.sc);
+  const takenRow = new Set(), takenId = new Set();
+  imp.forEach(r=>{ r.dec = 'new'; r.flag = false; });
+  pairs.forEach(p=>{
+    if(takenRow.has(p.i) || takenId.has(p.id)) return;
+    if(p.sc>=0.85){ imp[p.i].dec = 'upd:'+p.id; takenRow.add(p.i); takenId.add(p.id); }
+    else if(p.sc>=0.45){ imp[p.i].dec = ''; imp[p.i].flag = true; takenRow.add(p.i); takenId.add(p.id); imp[p.i].flagId = p.id; }
+  });
+  // 기본 항목(비교 대상: 같은 부서·연도의 기존 기본 항목)
+  const base = parsed.rows.filter(r=>r.kind==='base');
+  const cnt = {};
+  const bexMap = {};
+  Object.entries(baseEx).forEach(([id,b])=>{ if(b && b.bkey) bexMap[b.bkey] = id; });
+  base.forEach(r=>{
+    const k0 = [dept, baseYear, rkNorm(r.proc), rkNorm(r.task), rkNorm(r.hazard)].join('|');
+    cnt[k0] = (cnt[k0]||0)+1;
+    r.bkey = k0 + '|' + cnt[k0];
+    r.existId = bexMap[r.bkey] || '';
+  });
+  const fileKeys = new Set(base.map(r=>r.bkey));
+  const baseMissing = Object.values(baseEx).filter(b=> b && b.dept===dept && Number(b.evalYear)===Number(baseYear) && !fileKeys.has(b.bkey)).length;
+  const impIds = new Set(); // 시스템에만 있는 해당 연도 건 수(참고용)
+  return { imp, base, baseMissing, evalYear, baseYear, dept };
+}
+
+/* ---------- 가져오기 화면 ---------- */
+const RK_STATE = { parsed:null, plan:null, fileName:'' };
+function openHwpxImport(){
+  if(!requireAdmin('한글 파일 올리기')) return;
+  if(typeof PizZip==='undefined'){ toast('파일을 읽는 도구를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.'); return; }
+  ensurePathsSubscribed([PATHS.riskBase, PATHS.riskImportLog]);
+  showModal(`
+    <div class="modal-head"><h3>한글(.hwpx) 위험성평가 올리기</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body" style="line-height:1.7;">
+      <p style="font-size:13.5px;">부서별 한글 위험성평가 파일(.hwpx)을 올리면, 바로 저장하지 않고 <b>미리보기</b>부터 보여 드립니다.</p>
+      <ul style="font-size:12.5px;color:var(--ink-soft);padding-left:18px;margin:8px 0 14px;">
+        <li>파란색 행·재평가(노란색) 행 = 이번 연도 개선 건으로, 기존 건과 비교해서 <b>갱신 / 새로 추가</b>를 고릅니다.</li>
+        <li>그 외 행 = <b>기본 평가 항목</b>(전년도)으로 따로 보관합니다. 개선 현황·통계에는 섞이지 않습니다.</li>
+        <li>사진은 개선 전·후만 가져오고, 용량을 줄여 저장합니다. 가운데 칸 그림은 가져오지 않습니다.</li>
+        <li>기존 건은 삭제하지 않습니다. 올리기 전에 백업을 한 번 받아 두시면 더 안전합니다.</li>
+      </ul>
+      <input type="file" id="hwpxFile" accept=".hwpx" style="display:block;margin-bottom:10px;">
+      <div id="hwpxStatus" class="hint"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="hwpxLogBtn" style="margin-right:auto;">가져오기 기록·되돌리기</button>
+      <button class="btn" data-close>닫기</button>
+    </div>`);
+  document.getElementById('hwpxLogBtn').addEventListener('click', openRiskImportLog);
+  document.getElementById('hwpxFile').addEventListener('change', async e=>{
+    const f = e.target.files[0]; if(!f) return;
+    const st = document.getElementById('hwpxStatus');
+    st.textContent = '파일을 읽는 중입니다... (사진이 많으면 1분 정도 걸릴 수 있습니다)';
+    try{
+      await new Promise(r=>setTimeout(r,30));
+      const parsed = await hwpxParse(f);
+      if(!parsed.rows.length) throw new Error('평가표(위험성평가표) 행을 찾지 못했습니다');
+      RK_STATE.parsed = parsed; RK_STATE.fileName = f.name;
+      const evalYear = parsed.evalYear || new Date().getFullYear();
+      RK_STATE.opt = { dept: parsed.dept || '', evalYear, baseYear: evalYear-1 };
+      renderHwpxPreview();
+    }catch(err){
+      console.error(err);
+      st.textContent = '읽지 못했습니다: ' + (err.message||err);
+    }
+  });
+}
+function rkDecOptions(r, risks){
+  const opts = [];
+  if(r.flag) opts.push(`<option value="" ${r.dec===''?'selected':''}>— 선택해 주세요 —</option>`);
+  opts.push(`<option value="new" ${r.dec==='new'?'selected':''}>새 건으로 추가</option>`);
+  r.cands.filter(c=>c.sc>=0.25).forEach(c=>{
+    opts.push(`<option value="upd:${c.id}" ${r.dec==='upd:'+c.id?'selected':''}>기존 건 갱신 (${Math.round(c.sc*100)}% 비슷) ${esc(String(c.x.hazard||'').slice(0,28))}</option>`);
+  });
+  opts.push(`<option value="skip" ${r.dec==='skip'?'selected':''}>가져오지 않음</option>`);
+  return opts.join('');
+}
+function renderHwpxPreview(){
+  const parsed = RK_STATE.parsed, o = RK_STATE.opt;
+  const plan = rkBuildPlan(parsed, o); RK_STATE.plan = plan;
+  const risks = DataStore.get(PATHS.risks) || {};
+  const baseNew = plan.base.filter(r=>!r.existId).length, baseUpd = plan.base.length - baseNew;
+  const procs = Array.from(new Set(plan.base.map(r=>r.proc)));
+  const nPhoto = plan.imp.filter(r=>r.photo && (r.photo.imgBefore||r.photo.imgAfter)).length;
+  const rowsHtml = plan.imp.map((r,i)=>{
+    const ex = r.dec.startsWith('upd:') ? risks[r.dec.slice(4)] : (r.flag && r.flagId ? risks[r.flagId] : null);
+    const ph = r.photo ? `${r.photo.imgBefore?'전':''}${r.photo.imgBefore&&r.photo.imgAfter?'·':''}${r.photo.imgAfter?'후':''}` : '-';
+    return `<tr data-i="${i}" ${r.flag?'style="background:#FFF8E6;"':''}>
+      <td class="tight">${i+1}</td>
+      <td><b>${esc(r.proc)}</b><div class="cell-sub">${esc(r.task)}</div>${r.kind==='reeval'?'<span class="badge b-caution2">재평가</span>':''}</td>
+      <td style="min-width:200px;white-space:normal;">${esc(r.hazard)}<div class="cell-sub">${esc(r.meas)}</div></td>
+      <td class="tight mono">${r.f}×${r.s}→${r.after||'-'}</td>
+      <td class="tight">${esc(r.done||r.plan||'-')}</td>
+      <td class="tight">${ph}</td>
+      <td style="min-width:230px;">${r.flag?'<div style="color:#B7791F;font-size:11.5px;font-weight:700;">⚠ 비슷한 기존 건이 있습니다 — 골라 주세요</div>':''}
+        <select class="rk-dec" data-i="${i}" style="width:100%;">${rkDecOptions(r, risks)}</select>
+        <div class="cell-sub rk-ex" style="white-space:normal;">${ex?('기존: '+esc(ex.hazard||'')):''}</div></td>
+    </tr>`;
+  }).join('');
+  showModal(`
+    <div class="modal-head"><h3>미리보기 — ${esc(RK_STATE.fileName)}</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body" style="min-width:min(1000px,88vw);">
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px;">
+        <div class="field" style="margin:0;"><label>부서</label><select id="rkDept"><option value="">선택</option>${RK_DEPTS.map(d=>`<option value="${d}" ${o.dept===d?'selected':''}>${d}</option>`).join('')}</select></div>
+        <div class="field" style="margin:0;"><label>이번 평가연도</label><input type="number" id="rkYear" value="${o.evalYear}" style="width:90px;"></div>
+        <div class="field" style="margin:0;"><label>기본 항목 평가연도</label><input type="number" id="rkBaseYear" value="${o.baseYear}" style="width:90px;"></div>
+        <button class="btn btn-sm" id="rkRecalc">다시 비교</button>
+      </div>
+      <div style="background:#F7F8FA;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.8;margin-bottom:12px;">
+        <b>기본 평가 항목(${o.baseYear}년)</b> ${plan.base.length}건 — 새로 추가 <b>${baseNew}</b> · 같은 건 갱신 <b>${baseUpd}</b>${plan.baseMissing?` · 시스템에만 있는 건 ${plan.baseMissing}(삭제하지 않음)`:''}<br>
+        <span style="color:var(--ink-soft);font-size:12px;">공정: ${procs.map(esc).join(', ')||'-'} &nbsp;|&nbsp; 관련근거 있는 행 ${plan.base.filter(r=>r.basis).length}건</span><br>
+        <b>${o.evalYear}년 개선·재평가 건</b> ${plan.imp.length}건 — 사진표 연결 ${nPhoto}건
+        <label style="margin-left:14px;"><input type="checkbox" id="rkDoBase" checked> 기본 항목 가져오기</label>
+        <label style="margin-left:10px;"><input type="checkbox" id="rkDoImp" checked> 개선 건 가져오기</label>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="tight">#</th><th>공정·세부작업</th><th>위험요인 / 감소대책</th><th class="tight">가능성×중대성→개선후</th><th class="tight">완료/예정</th><th class="tight">사진</th><th>어떻게 할까요?</th></tr></thead>
+        <tbody>${rowsHtml}</tbody></table></div>
+      <p class="hint" style="margin-top:8px;">같은 건이라도 글자가 달라졌을 수 있어, 비슷한 기존 건은 직접 고르게 했습니다. 기존 건을 "갱신"하면 위험요인·대책·점수·완료일·담당자 등은 한글 파일 기준으로 바뀌고, 신고자·사고연계·접수일·이미 있는 사진은 그대로 둡니다.</p>
+      <div id="rkProg" class="hint" style="margin-top:8px;font-weight:700;"></div>
+    </div>
+    <div class="modal-foot">
+      <span id="rkWarn" style="margin-right:auto;color:#B7791F;font-size:12.5px;"></span>
+      <button class="btn" data-close>취소</button>
+      <button class="btn btn-primary" id="rkGo">가져오기 실행</button>
+    </div>`);
+  const refresh = ()=>{
+    const unresolved = plan.imp.filter(r=>r.dec==='').length;
+    const dept = document.getElementById('rkDept').value;
+    const go = document.getElementById('rkGo');
+    const ids = plan.imp.map(r=>r.dec).filter(d=>d.startsWith('upd:'));
+    const dup = ids.length !== new Set(ids).size;
+    document.getElementById('rkWarn').textContent = !dept ? '부서를 선택해 주세요' : unresolved ? `확인 필요 ${unresolved}건 — 골라 주세요` : dup ? '같은 기존 건을 두 번 갱신하도록 골랐습니다' : '';
+    go.disabled = !dept || unresolved>0 || dup;
+  };
+  document.querySelectorAll('.rk-dec').forEach(sel=> sel.addEventListener('change', ()=>{
+    const r = plan.imp[Number(sel.dataset.i)]; r.dec = sel.value;
+    const ex = sel.value.startsWith('upd:') ? risks[sel.value.slice(4)] : null;
+    sel.parentElement.querySelector('.rk-ex').textContent = ex ? ('기존: '+(ex.hazard||'')) : '';
+    refresh();
+  }));
+  document.getElementById('rkDept').addEventListener('change', e=>{ RK_STATE.opt.dept = e.target.value; refresh(); });
+  document.getElementById('rkRecalc').addEventListener('click', ()=>{
+    RK_STATE.opt = { dept:document.getElementById('rkDept').value, evalYear:Number(document.getElementById('rkYear').value)||o.evalYear, baseYear:Number(document.getElementById('rkBaseYear').value)||o.baseYear };
+    parsed.photos.forEach(p=>p.used=false);
+    renderHwpxPreview();
+  });
+  document.getElementById('rkGo').addEventListener('click', ()=> runHwpxImport({ doBase:document.getElementById('rkDoBase').checked, doImp:document.getElementById('rkDoImp').checked }));
+  refresh();
+}
+
+/* ---------- 가져오기 실행 ---------- */
+async function rkUploadPhoto(img, label){
+  if(!img || img.illust) return '';
+  const mime = img.ext==='png' ? 'image/png' : (img.ext==='bmp' ? 'image/bmp' : 'image/jpeg');
+  const f = new File([img.bytes], label+'.'+img.ext, {type:mime});
+  const small = await compressImageFile(f, 1280, 0.78);
+  return await uploadFileToStorage(small, 'risk-photos');
+}
+async function runHwpxImport(opt){
+  const parsed = RK_STATE.parsed, plan = RK_STATE.plan, o = RK_STATE.opt;
+  const dept = document.getElementById('rkDept').value;
+  const go = document.getElementById('rkGo'); go.disabled = true;
+  const prog = document.getElementById('rkProg');
+  const risks = DataStore.get(PATHS.risks) || {};
+  const baseEx = DataStore.get(PATHS.riskBase) || {};
+  const batchId = 'b_' + Date.now();
+  const now = Date.now();
+  const log = { at:now, file:RK_STATE.fileName, dept, evalYear:o.evalYear, baseYear:o.baseYear, createdBase:[], updatedBase:[], createdRisks:[], updatedRisks:[], photosUploaded:0, photosFailed:0 };
+  try{
+    // 1) 기본 평가 항목
+    if(opt.doBase){
+      const map = {};
+      plan.base.forEach(r=>{
+        const rec = rkClean({ evalYear:o.baseYear, dept, process:r.proc, procSeq:r.procSeq, seq:r.seq, task:r.task, hwTask:r.hwTask,
+          hwCat:r.cat, hwSub:r.sub, hazardCategory:rkMapCategory(r.cat), hazardDetailType:r.sub, hazard:r.hazard, legalBasis:r.basis,
+          currentMeasures:r.cur, frequency:r.f, severity:r.s, measures:r.meas, afterRisk:r.after||null, planDate:r.plan, completedRaw:r.done, assignee:r.who, note:r.note,
+          bkey:r.bkey, importBatch:batchId });
+        if(r.existId){
+          const prev = baseEx[r.existId] || {};
+          const pv = {}; Object.keys(rec).forEach(k=>{ pv[k] = prev[k]===undefined ? null : prev[k]; });
+          log.updatedBase.push({id:r.existId, prev:pv});
+          map[r.existId] = rec;
+        }else{
+          const id = rkNewId()+'_'+Math.floor(Math.random()*1000);
+          rec.createdAt = now;
+          log.createdBase.push(id); map[id] = rec;
+        }
+      });
+      prog.textContent = `기본 평가 항목 ${plan.base.length}건 저장 중...`;
+      await riskBulkSet(PATHS.riskBase, map);
+    }
+    // 2) 개선·재평가 건 (사진 포함)
+    if(opt.doImp){
+      let n = 0;
+      for(const r of plan.imp){
+        n++;
+        if(r.dec==='skip' || r.dec==='') continue;
+        prog.textContent = `${o.evalYear}년 개선 건 ${n}/${plan.imp.length} 처리 중... (사진 올리는 중)`;
+        const isUpd = r.dec.startsWith('upd:'); const id = isUpd ? r.dec.slice(4) : rkNewId()+'_'+Math.floor(Math.random()*1000);
+        const ex = isUpd ? (risks[id]||{}) : {};
+        const ph = r.photo;
+        const af = ph && ph.af ? ph.af : 0, as_ = ph && ph.as ? ph.as : 0;
+        const afterScore = (af && as_) ? af*as_ : (r.after||0);
+        const completed = hwxMD(r.done, o.evalYear);
+        const rec = { process:r.proc, task:r.task, hwTask:r.hwTask, hazard:r.hazard, currentMeasures:r.cur, frequency:r.f, severity:r.s, measures:r.meas,
+          hazardCategory:rkMapCategory(r.cat), hazardDetailType:r.sub, hwCat:r.cat, hwSub:r.sub, legalBasis:r.basis || (ph?ph.law:''),
+          assignee:r.who, completedDate:completed, planDate:r.plan, afterFrequency:af||null, afterSeverity:as_||null, afterRisk:r.after||null,
+          evalYear:o.evalYear, procSeq:r.procSeq, seq:r.seq, dept, isReeval:r.kind==='reeval', hwKey:r.hwKey, importBatch:batchId };
+        rec.status = completed ? (afterScore>=7 ? '일부개선완료' : '완료') : '조치중';
+        if(!isUpd){ rec.reporter = (ph && ph.applicant) || r.who || ''; rec.createdAt = now; }
+        else if(!ex.reporter && ph && ph.applicant) rec.reporter = ph.applicant;
+        // 사진 — 기존 건에 이미 사진이 있으면 그대로 두고, 없을 때만 채움
+        if(ph){
+          for(const [key, imgId, label] of [['photoBefore', ph.imgBefore, '개선전'], ['photoAfter', ph.imgAfter, '개선후']]){
+            if(!imgId || ex[key]) continue;
+            const img = hwpxImageBytes(parsed, imgId);
+            if(!img || img.illust) continue;
+            try{ rec[key] = await rkUploadPhoto(img, `${dept}_${r.proc}_${r.seq}_${label}`); log.photosUploaded++; }
+            catch(err){ console.error('[사진 올리기 실패]', err); log.photosFailed++; }
+          }
+        }
+        const clean = rkClean(rec);
+        if(isUpd){
+          const pv = {}; Object.keys(clean).forEach(k=>{ pv[k] = ex[k]===undefined ? null : ex[k]; });
+          log.updatedRisks.push({id, prev:pv});
+        }else{ log.createdRisks.push(id); }
+        await riskBulkSet(PATHS.risks, {[id]:clean});
+      }
+    }
+    await DataStore.update(PATHS.riskImportLog, batchId, JSON.parse(JSON.stringify(log)));
+    closeModal();
+    toast(`가져오기 완료 — 기본 항목 새로 ${log.createdBase.length}·갱신 ${log.updatedBase.length}, 개선 건 새로 ${log.createdRisks.length}·갱신 ${log.updatedRisks.length}` + (log.photosFailed?` (사진 ${log.photosFailed}장은 올리지 못함)`:''));
+    State.filters.risksYear = String(o.evalYear);
+    renderRisks();
+  }catch(err){
+    console.error('[가져오기 실패]', err);
+    prog.textContent = '중간에 멈췄습니다: ' + (err.message||err) + ' — 이미 저장된 부분은 "가져오기 기록·되돌리기"에서 되돌릴 수 있습니다.';
+    try{ await DataStore.update(PATHS.riskImportLog, batchId, JSON.parse(JSON.stringify(Object.assign(log,{partial:true})))); }catch(e2){}
+    go.disabled = false;
+  }
+}
+
+/* ---------- 가져오기 기록 · 되돌리기 ---------- */
+function openRiskImportLog(){
+  const logs = objToArr(DataStore.get(PATHS.riskImportLog)).sort((a,b)=>(b.at||0)-(a.at||0));
+  showModal(`
+    <div class="modal-head"><h3>가져오기 기록</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      ${logs.length ? `<div class="table-wrap"><table><thead><tr><th>일시</th><th>파일·부서</th><th>내용</th><th class="tight"></th></tr></thead><tbody>
+      ${logs.map(l=>`<tr><td class="tight">${esc(fmtDateTime(l.at))}</td><td>${esc(l.file||'')}<div class="cell-sub">${esc(l.dept||'')} · ${l.evalYear||''}년</div></td>
+        <td style="font-size:12px;">기본 항목 새로 ${(l.createdBase||[]).length}·갱신 ${(l.updatedBase||[]).length}<br>개선 건 새로 ${(l.createdRisks||[]).length}·갱신 ${(l.updatedRisks||[]).length}${l.partial?' <b style="color:#B7791F;">(중간에 멈춤)</b>':''}</td>
+        <td class="tight">${l.undone?'<span class="badge b-gray">되돌림</span>':`<button class="btn btn-sm" data-undo="${l.id}">되돌리기</button>`}</td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="hint" style="margin-top:8px;">되돌리면 이 가져오기에서 새로 만든 건은 지우고, 갱신한 건은 가져오기 전 내용으로 돌려놓습니다. (올라간 사진 파일은 저장소에 그대로 남습니다)</p>` : '<div class="empty" style="padding:24px 0;">가져오기 기록이 없습니다</div>'}
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>닫기</button></div>`);
+  document.querySelectorAll('[data-undo]').forEach(b=> b.addEventListener('click', ()=> rkUndoImport(b.dataset.undo)));
+}
+async function rkUndoImport(id){
+  const l = (DataStore.get(PATHS.riskImportLog)||{})[id]; if(!l) return;
+  if(!confirm(`이 가져오기를 되돌릴까요?\n새로 만든 건(기본 항목 ${(l.createdBase||[]).length}·개선 ${(l.createdRisks||[]).length})은 삭제하고, 갱신한 건은 이전 내용으로 돌립니다.`)) return;
+  try{
+    for(const bid of (l.createdBase||[])) await DataStore.remove(PATHS.riskBase, bid);
+    for(const rid of (l.createdRisks||[])) await DataStore.remove(PATHS.risks, rid);
+    for(const u of (l.updatedBase||[])) await DataStore.update(PATHS.riskBase, u.id, u.prev);
+    for(const u of (l.updatedRisks||[])) await DataStore.update(PATHS.risks, u.id, u.prev);
+    await DataStore.update(PATHS.riskImportLog, id, {undone:true, undoneAt:Date.now()});
+    toast('되돌렸습니다'); closeModal(); renderRisks();
+  }catch(err){ console.error(err); toast('되돌리는 중 오류가 났습니다. 새로고침 후 기록을 다시 확인해 주세요'); }
+}
+
+/* ---------- 기본 평가 항목 상세·수정 ---------- */
+function openRiskBaseDetail(id){
+  const b = riskLookup(id); if(!b){ return; }
+  const isAdmin = State.mode==='admin';
+  const dl = (k,v)=> v ? `<dt>${k}</dt><dd style="white-space:pre-wrap;">${esc(v)}</dd>` : '';
+  showModal(`
+    <div class="modal-head"><h3>기본 평가 항목 <span class="badge b-gray">${esc(String(b.evalYear||''))}년</span></h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body"><dl class="detail-grid">
+      ${dl('공정·세부작업', [b.process,b.task].filter(Boolean).join(' · '))}
+      ${dl('위험분류', [b.hwCat||b.hazardCategory, b.hwSub||b.hazardDetailType].filter(Boolean).join(' · '))}
+      ${dl('위험발생 상황 및 결과', b.hazard)}
+      ${dl('관련근거(법적기준)', b.legalBasis)}
+      ${dl('현재의 안전보건조치', b.currentMeasures)}
+      <dt>현재 위험성</dt><dd>${riskLevelBadge(b)} &nbsp;(가능성 ${b.frequency||0} × 중대성 ${b.severity||0})</dd>
+      ${dl('위험성 감소대책', b.measures)}
+      ${dl('개선 예정일', b.planDate)}${dl('담당자', b.assignee)}
+    </dl></div>
+    <div class="modal-foot">
+      ${isAdmin?`<button class="btn" id="rkBaseDel" style="color:#B23A3A;border-color:#E3B5B5;margin-right:auto;">삭제</button><button class="btn btn-primary" id="rkBaseEdit">수정</button>`:''}
+      <button class="btn" data-close>닫기</button>
+    </div>`);
+  if(!isAdmin) return;
+  document.getElementById('rkBaseDel').addEventListener('click', async ()=>{
+    if(!confirm('이 기본 평가 항목을 삭제할까요?\n삭제한 건은 휴지통에 30일간 보관됩니다.')) return;
+    if(await trashMove('riskBase', PATHS.riskBase, id)){ closeModal(); toast('휴지통으로 이동했습니다'); renderRisks(); }
+  });
+  document.getElementById('rkBaseEdit').addEventListener('click', ()=> openRiskBaseEdit(id));
+}
+function openRiskBaseEdit(id){
+  const b = riskLookup(id); if(!b) return;
+  const inp = (k,l,tag)=> tag==='ta' ? `<div class="field"><label>${l}</label><textarea id="rb_${k}">${esc(b[k]||'')}</textarea></div>` : `<div class="field"><label>${l}</label><input type="text" id="rb_${k}" value="${esc(b[k]||'')}"></div>`;
+  showModal(`
+    <div class="modal-head"><h3>기본 평가 항목 수정</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>공정</label><select id="rb_process">${PROCESS_OPTIONS.map(p=>`<option value="${p}" ${b.process===p?'selected':''}>${p}</option>`).join('')}</select></div>
+      ${inp('task','세부작업')}
+      <div class="row2">${inp('hwCat','위험분류')}${inp('hwSub','위험세부분류')}</div>
+      ${inp('hazard','위험발생 상황 및 결과','ta')}
+      ${inp('legalBasis','관련근거(법적기준) — 선택','ta')}
+      ${inp('currentMeasures','현재의 안전보건조치','ta')}
+      <div class="row2">
+        <div class="field"><label>가능성</label><select id="rb_frequency">${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(b.frequency)===n?'selected':''}>${n}</option>`).join('')}</select></div>
+        <div class="field"><label>중대성</label><select id="rb_severity">${[1,2,3,4].map(n=>`<option value="${n}" ${Number(b.severity)===n?'selected':''}>${n}</option>`).join('')}</select></div>
+      </div>
+      ${inp('measures','위험성 감소대책','ta')}
+      ${inp('assignee','담당자')}
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="rbSave">저장</button></div>`);
+  document.getElementById('rbSave').addEventListener('click', async ()=>{
+    const g = k=> document.getElementById('rb_'+k).value.trim();
+    if(!g('hazard')){ toast('위험발생 상황을 입력해 주세요'); return; }
+    await DataStore.update(PATHS.riskBase, id, { process:document.getElementById('rb_process').value, task:g('task'), hwCat:g('hwCat'), hwSub:g('hwSub'),
+      hazardCategory:rkMapCategory(g('hwCat')), hazard:g('hazard'), legalBasis:g('legalBasis'), currentMeasures:g('currentMeasures'),
+      frequency:Number(document.getElementById('rb_frequency').value), severity:Number(document.getElementById('rb_severity').value), measures:g('measures'), assignee:g('assignee') });
+    toast('저장했습니다'); closeModal(); renderRisks();
+  });
+}
+
+/* ---------- 평가대상 선정 · 안전보건정보조사 탭 ---------- */
+function rkInjuryStats(dept, year){ // 최근 5년 산재 건수 — 사고접수의 "산재 처리 건" 중 공정→부서가 일치하는 것만
+  const incs = objToArr(DataStore.get(PATHS.incidents));
+  const parts = [];
+  for(let y=year-4; y<=year; y++){
+    const n = incs.filter(i=> i.isIndustrialAccident && PROCESS_TO_DEPT[i.process]===dept && i.datetime && new Date(i.datetime).getFullYear()===y).length;
+    parts.push(`${y}(${n})`);
+  }
+  return parts.join(', ');
+}
+function renderRiskInfo(){
+  const area = document.getElementById('riskInfoArea'); if(!area) return;
+  ensurePathsSubscribed([PATHS.riskInfo, PATHS.incidents]);
+  const year = Number(State.filters.risksInfoYear) || new Date().getFullYear();
+  const info = DataStore.get(PATHS.riskInfo) || {};
+  const years = [];
+  for(let y=new Date().getFullYear()+1; y>=new Date().getFullYear()-4; y--) years.push(y);
+  area.innerHTML = `
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap;">
+      <select id="rkInfoYear" class="btn btn-sm" style="font-weight:700;">${years.map(y=>`<option value="${y}" ${y===year?'selected':''}>${y}년</option>`).join('')}</select>
+      <span class="hint">한글 위험성평가의 「평가대상 선정 및 안전보건정보조사」 표에 들어갈 값입니다. 설비·화학물질은 한글 양식 그대로 쓰고, 여기서는 연도별로 바뀌는 값만 관리합니다.</span>
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>부서</th><th>근로자 수 (직접 입력)</th><th>재해통계 — 최근 5년 산재 건수 (자동)</th></tr></thead>
+      <tbody>${RK_DEPTS.map(d=>{
+        const cur = info[`${year}_${d}`] || {};
+        const prevY = info[`${year-1}_${d}`] || {};
+        return `<tr><td class="cell-strong">${d}</td>
+          <td><div style="display:flex;gap:6px;align-items:center;"><input type="number" min="0" class="rk-workers" data-d="${d}" value="${cur.workers!=null?cur.workers:''}" placeholder="${prevY.workers!=null?('전년 '+prevY.workers):'명'}" style="width:110px;"> 명
+            <button class="btn btn-sm rk-workers-save" data-d="${d}">저장</button></div></td>
+          <td class="mono" style="font-size:12.5px;">${esc(rkInjuryStats(d, year))}</td></tr>`;
+      }).join('')}</tbody></table></div>
+    <p class="hint" style="margin-top:8px;">재해통계는 <b>사고접수에서 "산재 처리 건"으로 표시한 건</b>만, 사고 발생 연도·공정의 소속 부서 기준으로 자동 집계합니다(모든 재해가 아닙니다). 근로자 수를 비워 두면 한글에는 빈칸으로 나갑니다.</p>`;
+  document.getElementById('rkInfoYear').addEventListener('change', e=>{ State.filters.risksInfoYear = e.target.value; renderRiskInfo(); });
+  area.querySelectorAll('.rk-workers-save').forEach(b=> b.addEventListener('click', async ()=>{
+    const d = b.dataset.d; const v = area.querySelector(`.rk-workers[data-d="${d}"]`).value;
+    await DataStore.update(PATHS.riskInfo, `${year}_${d}`, { year, dept:d, workers: v===''? null : Number(v), updatedAt:Date.now() });
+    toast(`${d} ${year}년 근로자 수를 저장했습니다`);
+  }));
+}
+
+/* ---------- 사진만 따로 내려받기 (zip) ---------- */
+async function downloadRiskPhotosZip(list){
+  if(typeof JSZip==='undefined'){ toast('압축 도구를 불러오지 못했습니다'); return; }
+  const withPhoto = (list||[]).filter(r=>!r._base && (r.photoBefore||r.photoAfter));
+  if(!withPhoto.length){ toast('선택한 건에 사진이 없습니다'); return; }
+  const zip2 = new JSZip(); let ok=0, fail=0; const byProc = {};
+  withPhoto.forEach(r=>{ const k=r.process||'기타'; (byProc[k]=byProc[k]||[]).push(r); });
+  toast('사진을 내려받는 중입니다...');
+  for(const proc of Object.keys(byProc)){
+    const safe = proc.replace(/[\\/:*?"<>|]/g,'_'); const folder = zip2.folder(safe);
+    let idx = 0;
+    for(const r of byProc[proc]){
+      idx++;
+      for(const [src,label] of [[r.photoBefore,'개선전'],[r.photoAfter,'개선후']]){
+        if(!src) continue;
+        const ph = await adhocPhotoBytes(src);
+        if(!ph){ fail++; continue; }
+        folder.file(`${safe}_${idx}_${label}.${ph.ext==='png'?'png':'jpg'}`, ph.bytes); ok++;
+      }
+    }
+  }
+  if(!ok){ toast('사진을 불러오지 못했습니다'); return; }
+  const blob = await zip2.generateAsync({type:'blob'});
+  const url = URL.createObjectURL(blob); const a = document.createElement('a');
+  a.href = url; a.download = `위험성평가_사진_${todayStr()}.zip`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url), 5000);
+  toast(fail ? `사진 ${ok}장을 내려받았고 ${fail}장은 불러오지 못했습니다` : `사진 ${ok}장을 zip으로 내려받습니다`);
+}
+
+
 function openRiskModal(existing, prefill){
   const isEdit = !!existing;
   const _hn = existing ? hazardNorm(existing) : null;
@@ -4886,6 +5530,9 @@ function openRiskModal(existing, prefill){
       </div>
       <div class="field"><label>담당자 <span class="hint" style="font-weight:400;">— 해당 공정 관리자 (수시 양식의 담당자 칸에 들어갑니다)</span></label>
         <input type="text" id="f_assignee" value="${esc(v.assignee||'')}" placeholder="이름">
+      </div>
+      <div class="field"><label>관련근거(법적기준) <span class="hint" style="font-weight:400;">— 선택 사항, 비워도 됩니다 (엑셀·한글 양식의 관련근거 칸에 들어갑니다)</span></label>
+        <textarea id="f_legalBasis" rows="2" placeholder="예: 산업안전보건기준에 관한 규칙 제32조 [보호구의 지급 등]">${esc(v.legalBasis||'')}</textarea>
       </div>
       ${canComplete ? `
       <div class="field"><label>${t('lbl_photo_after')}</label>
@@ -4989,6 +5636,7 @@ function openRiskModal(existing, prefill){
       const detailOtherVal = document.getElementById('f_hazardDetailTypeOther').value.trim();
       data.hazardDetailType = (detailSelVal==='기타(직접입력)' || (!detailSelVal && detailOtherVal)) ? detailOtherVal : detailSelVal;
       data.assignee = (document.getElementById('f_assignee')||{value:''}).value.trim();
+      data.legalBasis = (document.getElementById('f_legalBasis')||{value:''}).value.trim();
     }
 
     // 완료 처리 시 개선후 재평가 필수. 점수가 7점 이상이면 바로 저장하지 않고 확인 팝업을 먼저 띄움
@@ -5123,6 +5771,7 @@ function openRiskDetail(id){
         ${r.completedDate ? `<dt>${t('lbl_completed_date')}</dt><dd>${fmtDate(r.completedDate)}</dd>` : ''}
         ${isAdmin && (r.hazardCategory||r.hazardDetailType) ? `<dt>위험분류</dt><dd>${esc(hazardNorm(r).cat||'-')} ${hazardNorm(r).detail?('· '+esc(hazardNorm(r).detail)):''}</dd>` : ''}
         ${isAdmin && r.assignee ? `<dt>담당자</dt><dd>${esc(r.assignee)}</dd>` : ''}
+        ${isManager && r.legalBasis ? `<dt>관련근거</dt><dd style="white-space:pre-wrap;">${esc(r.legalBasis)}</dd>` : ''}
         ${afterScore!=null ? `<dt>${t('th_risklevel_after')}</dt><dd>${riskChip({frequency:r.afterFrequency,severity:r.afterSeverity})} &nbsp;(${t('th_frequency')} ${r.afterFrequency} × ${t('th_severity')} ${r.afterSeverity})</dd>` : ''}
       </dl>
       ${(r.photoBefore||r.photoAfter) ? `
