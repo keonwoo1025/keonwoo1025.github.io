@@ -5029,7 +5029,7 @@ function renderAdhocView(el){
   el.querySelectorAll('#riskKindTabs .tab').forEach(b=>b.addEventListener('click', ()=>{ State.filters.risksKind = b.dataset.k; renderRisks(); }));
   document.getElementById('adhocYear').addEventListener('change', e=>{ State.filters.adhocYear = e.target.value; renderAdhocList(); });
   document.getElementById('adhocSearch').addEventListener('input', e=>{ State.filters.adhocSearch = e.target.value; renderAdhocList(); });
-  if(canW) document.getElementById('adhocAddBtn').addEventListener('click', ()=> openAdhocDocModal(null));
+  if(canW) document.getElementById('adhocAddBtn').addEventListener('click', ()=> openAdhocFactorModal(null, null));
   document.getElementById('adhocXlsBtn').addEventListener('click', ()=>{
     const ck = Array.from(document.querySelectorAll('.adhoc-ck:checked')).map(c=>c.dataset.id);
     const list = ck.length ? ck.map(id=>(DataStore.get(PATHS.riskAdhoc)||{})[id] && Object.assign({id}, DataStore.get(PATHS.riskAdhoc)[id])).filter(Boolean) : adhocFilteredDocs();
@@ -5157,16 +5157,31 @@ function openAdhocDocModal(doc){
     if(incId){ data.incidentId = incId; data.incident = adhocIncidentSnapshot((DataStore.get(PATHS.incidents)||{})[incId]); }
     data.createdAt = Date.now(); data.createdBy = State.mode==='admin' ? '마스터' : (State.dept||''); data.factors = {};
     const newId = await DataStore.push(PATHS.riskAdhoc, data);
-    toast('등록했습니다 — 위험요인을 추가해주세요'); closeModal(); renderRisks(); if(newId) openAdhocDetail(newId);
+    toast('등록했습니다 — 이어서 위험요인을 입력해주세요'); closeModal(); renderRisks(); if(newId) openAdhocFactorModal(newId, null);
   });
 }
 
 function openAdhocFactorModal(docId, fid){
-  const doc = (DataStore.get(PATHS.riskAdhoc)||{})[docId]; if(!doc) return;
+  const isNew = !docId;   // 새 수시 위험성평가 등록 — 문서 정보(공정·사유·기준일)와 첫 위험요인을 한 화면에서 입력
+  const doc = isNew ? { process:'', reason:'', reasonOther:'', baseDate:todayStr(), note:'' } : (DataStore.get(PATHS.riskAdhoc)||{})[docId]; if(!doc) return;
   const f = fid ? ((doc.factors||{})[fid]||{}) : {};
+  const incs = isNew ? objToArr(DataStore.get(PATHS.incidents)).sort((a,b)=> String(b.datetime||'').localeCompare(String(a.datetime||''))).slice(0,80) : [];
+  const docHtml = isNew ? `
+      <p class="hint" style="font-weight:700;margin-bottom:6px;">① 평가 정보</p>
+      <div class="field"><label>공정 *</label><select id="ad_process"><option value="">선택</option>${PROCESS_OPTIONS_WITH_TECH.map(p=>`<option value="${esc(p)}">${esc(p)}</option>`).join('')}</select></div>
+      <div class="field"><label>실시 사유 * <span class="hint" style="font-weight:400;">— 사업장 위험성평가에 관한 지침 제15조 수시평가 사유</span></label>
+        <select id="ad_reason"><option value="">선택</option>${ADHOC_REASONS.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('')}</select>
+        <input type="text" id="ad_reasonOther" placeholder="그 밖의 사유를 직접 입력" style="margin-top:8px;display:none;">
+      </div>
+      <div class="field"><label>기준일 * <span class="hint" style="font-weight:400;">— 사고 발생일 또는 변경(도입) 예정일. 엑셀 조치요구일은 이 날짜부터 한 달입니다</span></label><input type="date" id="ad_baseDate" value="${esc(doc.baseDate)}"></div>
+      <div class="field" id="ad_incWrap" style="display:none;"><label>연결할 사고 <span class="hint" style="font-weight:400;">— 선택(사고 내용이 문서에 복사됩니다)</span></label>
+        <select id="ad_inc"><option value="">연결 안 함</option>${incs.map(i=>`<option value="${esc(i.id)}">${esc(String(i.datetime||'').replace('T',' ').slice(0,10))} · ${esc(i.process||'')} · ${esc(String(i.description||'').slice(0,40))}</option>`).join('')}</select></div>
+      <div class="field"><label>비고</label><textarea id="ad_note" rows="2" placeholder="예: 신규 설비명, 변경 내용 등"></textarea></div>
+      <div class="divider"></div><p class="hint" style="font-weight:700;margin-bottom:6px;">② 위험요인 (같은 건의 다른 요인은 등록 후 「요인 추가」)</p>` : '';
   const v = Object.assign({ assignee: rkProcMgr(doc.process) }, f);
-  showModal(`<div class="modal-head"><h3>${fid?'위험요인 수정':'위험요인 추가'} — ${esc(doc.process||'')}</h3><button class="x-btn" data-close>✕</button></div>
+  showModal(`<div class="modal-head"><h3>${isNew?'수시 위험성평가 등록':(fid?'위험요인 수정':'위험요인 추가')+' — '+esc(doc.process||'')}</h3><button class="x-btn" data-close>✕</button></div>
     <div class="modal-body" style="max-height:70vh;overflow:auto;">
+      ${docHtml}
       <div class="row2">
         <div class="field"><label>위험분류</label><select id="af_cat"><option value="">선택 안 함</option>${Object.keys(HAZARD_SUBCATEGORIES).map(c=>`<option value="${c}" ${v.hazardCategory===c?'selected':''}>${c}</option>`).join('')}</select></div>
         <div class="field"><label>위험세부분류</label><select id="af_det" ${v.hazardCategory?'':'disabled'}><option value="">${v.hazardCategory?'선택 안 함':'먼저 위험분류를 선택하세요'}</option>${(HAZARD_SUBCATEGORIES[v.hazardCategory]||[]).map(x=>`<option value="${x}" ${v.hazardDetailType===x?'selected':''}>${x}</option>`).join('')}</select></div>
@@ -5205,6 +5220,19 @@ function openAdhocFactorModal(docId, fid){
     </div>
     <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="afSave">저장</button></div>`);
   bindPhotoField('af_photo', 'risk-photos'); bindPhotoField('af_photoB', 'risk-photos');
+  if(isNew){
+    const rsel = document.getElementById('ad_reason'), psel = document.getElementById('ad_process'), who = document.getElementById('af_who'), isel = document.getElementById('ad_inc');
+    rsel.addEventListener('change', ()=>{
+      document.getElementById('ad_reasonOther').style.display = rsel.value===ADHOC_REASONS[5] ? '' : 'none';
+      document.getElementById('ad_incWrap').style.display = rsel.value===ADHOC_REASON_ACCIDENT ? '' : 'none';
+    });
+    who.value = ''; who.addEventListener('input', ()=>{ who.dataset.touched='1'; });
+    psel.addEventListener('change', ()=>{ if(who.dataset.touched!=='1') who.value = rkProcMgr(psel.value); });
+    isel.addEventListener('change', ()=>{
+      const inc = (DataStore.get(PATHS.incidents)||{})[isel.value]; if(!inc) return;
+      psel.value = inc.process||''; psel.dispatchEvent(new Event('change')); document.getElementById('ad_baseDate').value = adhocBaseDateOf(inc);
+    });
+  }
   const _badge = (fq,sv)=>{ fq=Number(fq)||0; sv=Number(sv)||0; if(!fq||!sv) return ''; const o={frequency:fq,severity:sv}; const info=riskLevelInfo(riskLevel(o)); return `${riskLevelBadge(o)} <span class="hint" style="margin-left:6px;">${fq}×${sv}=${fq*sv} · ${esc(info.roman+' '+info.label)} — ${esc(info.desc)}</span>`; };
   const _upd = ()=>{
     const g = id=>document.getElementById(id).value;
@@ -5228,6 +5256,14 @@ function openAdhocFactorModal(docId, fid){
     const g = id=> document.getElementById(id).value.trim();
     const hazard = g('af_hazard'), meas = g('af_meas'), fq = g('af_f'), sv = g('af_s');
     if(!hazard || !meas || !fq || !sv){ toast('위험요인·가능성·중대성·감소대책을 입력해주세요'); return; }
+    let newDoc = null;
+    if(isNew){
+      const process = g('ad_process'), reason = g('ad_reason'), baseDate = g('ad_baseDate'), reasonOther = g('ad_reasonOther');
+      if(!process || !reason || !baseDate){ toast('공정·실시 사유·기준일을 입력해주세요'); return; }
+      if(reason===ADHOC_REASONS[5] && !reasonOther){ toast('그 밖의 사유를 입력해주세요'); return; }
+      newDoc = { process, reason, reasonOther: reason===ADHOC_REASONS[5] ? reasonOther : '', baseDate, note:g('ad_note'), createdAt:Date.now(), createdBy: State.mode==='admin'?'마스터':(State.dept||'') };
+      const incId = g('ad_inc'); if(incId){ newDoc.incidentId = incId; newDoc.incident = adhocIncidentSnapshot((DataStore.get(PATHS.incidents)||{})[incId]); }
+    }
     const chosen = g('af_status'); let status = chosen, completedDate = '', afF = '', afS = '', partial = false, afScore = 0;
     if(chosen==='완료'){
       completedDate = g('af_done'); if(!completedDate){ toast('완료 처리하려면 완료일을 입력해주세요'); return; }
@@ -5249,7 +5285,9 @@ function openAdhocFactorModal(docId, fid){
     cur[key] = Object.assign({}, prev, { riskType:g('af_rt'), reporter:g('af_rep'), photoBefore:photoB, ord: prev.ord || (Object.keys(cur).length+1), createdAt: prev.createdAt || Date.now(),
       hazardCategory:cat.value, hazardDetailType:det.value, hazard, currentMeasures:g('af_cur'), frequency:Number(fq), severity:Number(sv), measures:meas,
       assignee:g('af_who'), legalBasis:g('af_legal'), status, afterFrequency:afF, afterSeverity:afS, completedDate, photoAfter:photo });
-    const doSave = async ()=>{ await DataStore.update(PATHS.riskAdhoc, docId, { factors:cur, updatedAt:Date.now() }); toast('저장했습니다'); closeModal(); openAdhocDetail(docId); };
+    const doSave = async ()=>{
+      if(isNew){ newDoc.factors = cur; const nid = await DataStore.push(PATHS.riskAdhoc, newDoc); toast('등록했습니다'); closeModal(); renderRisks(); if(nid) openAdhocDetail(nid); return; }
+      await DataStore.update(PATHS.riskAdhoc, docId, { factors:cur, updatedAt:Date.now() }); toast('저장했습니다'); closeModal(); openAdhocDetail(docId); };
     if(partial) openPartialImprovementConfirm(afScore, doSave); else await doSave();
   });
 }
