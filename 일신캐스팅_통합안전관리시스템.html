@@ -1926,6 +1926,7 @@ const PATHS = {
   ppeIssues:'ppe_issues',   // 지급 기록 (월 일괄 지급 + 요청 시 지급)
   ppeConfig:'ppe_config',   // 지급 단위(공정)·현행 기준표·인원·인당 기준(안) (main 한 건)
   // 위험성평가 — 한글 가져오기용 (쓰기는 마스터 전용)
+  riskAdhoc:'risk_adhoc',           // 수시 위험성평가 문서(정기와 별도 저장)
   riskBase:'risk_base',             // 기본 평가 항목(개선 건이 아닌 평가표 행, 예: 25년) — 개선 현황·통계에는 섞이지 않음
   riskInfo:'risk_info',             // 평가대상 선정·안전보건정보조사 — 연도_부서별 근로자 수
   riskImportLog:'risk_import_log',  // 한글 가져오기 기록(되돌리기용)
@@ -2368,13 +2369,14 @@ document.getElementById('views').innerHTML = `
 const TRASH_PATH = 'trash';
 const TRASH_DAYS = 30;
 const TRASH_DAY_MS = 86400000;
-const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', riskBase:'위험성평가 기본항목', incidents:'사고접수', s5s:'3정5S' };
+const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', riskBase:'위험성평가 기본항목', riskAdhoc:'수시 위험성평가', incidents:'사고접수', s5s:'3정5S' };
 const TrashState = { items:null, filter:'전체', listening:false };
 function trashSummary(kind, d){
   d = d || {};
   const cut = (x,n)=> { x = String(x==null?'':x).replace(/\s+/g,' ').trim(); return x.length>n ? x.slice(0,n)+'…' : x; };
   if(kind==='permits') return cut([d.company, d.workContent].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
   if(kind==='risks') return cut([d.process, (typeof cleanHazardTextForExport==='function' ? cleanHazardTextForExport(d.hazard||'') : (d.hazard||''))].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
+  if(kind==='riskAdhoc') return cut([d.baseDate, d.process, d.reason].filter(Boolean).join(' · '),60);
   if(kind==='riskBase') return cut([d.evalYear?d.evalYear+'년':'', d.process, d.hazard].filter(Boolean).join(' · '),60);
   if(kind==='incidents') return cut([String(d.datetime||'').replace('T',' ').slice(0,16), d.process, d.description].filter(Boolean).join(' · '),70) + (d.injuredPerson?` / 사고자 ${d.injuredPerson}`:'');
   if(kind==='s5s') return cut([d.location, d.problem].filter(Boolean).join(' · '),60);
@@ -4370,7 +4372,6 @@ function getFilteredRisksList(){
   };
   // 정기(전체 — 사고 접수 시 자동 등록) / 수시(사고접수 관리에서 조사표 체크된 건만) — 수시 탭은 관리자만
   let main = arr;
-  if(riskKindNow()==='수시') main = main.filter(adhocIsRisk);
   return run(main).concat(run(baseArr));
 }
 
@@ -4392,6 +4393,7 @@ function renderRisks(){
   }
   const yearFilter = State.filters.risksYear;
 
+  if(riskKindNow()==='수시'){ renderAdhocView(el); return; }
   if(riskKindNow()==='정보'){
     el.innerHTML = `<div class="toolbar"><div class="tabs" id="riskKindTabs">
         ${['정기','수시','정보'].map(k=>`<button class="tab ${riskKindNow()===k?'active':''}" data-k="${k}">${k==='정보'?'평가대상·정보조사':k+' 위험성평가'}</button>`).join('')}
@@ -4423,7 +4425,7 @@ function renderRisks(){
         </select>
         <button class="btn btn-sm" id="galleryToggleBtn">${viewMode==='table' ? icon('alert-triangle',14)+' '+t('btn_gallery_view') : icon('grid',14)+' '+t('btn_table_view')}</button>
         ${isManager && riskKindNow()==='정기' ? `<button class="btn btn-sm" id="printRisksBtn">${icon('file-check',14)} ${t('btn_print')}</button>` : ''}
-        ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} <span id="excelRisksLbl">${riskKindNow()==='수시' ? '수시 양식 다운로드' : '다운로드'}</span></button>` : ''}
+        ${isManager ? `<button class="btn btn-sm" id="excelRisksBtn">${icon('file-check',14)} <span id="excelRisksLbl">다운로드</span></button>` : ''}
         ${State.mode==='admin' ? `<button class="btn btn-sm" id="delRisksBtn" style="display:none;color:#B23A3A;border-color:#E3B5B5;">선택 삭제</button>` : ''}
         <button class="btn btn-primary" id="addRiskBtn">${icon('plus',15)} ${t('risks_add_btn')}</button>
       </div>
@@ -4468,7 +4470,6 @@ function renderRisks(){
       }else{
         list = getFilteredRisksList();
       }
-      if(riskKindNow()==='수시'){ generateAdhocExcel(list); return; }
       openRiskDownloadChoice(list, checked.length>0);
     });
     const delBtn = document.getElementById('delRisksBtn');
@@ -4943,11 +4944,274 @@ function hazardCatText(r){
 // 표지·유해위험요인파악 시트는 한 장씩 고정(요인파악은 선택된 건들의 항목을 합쳐서 체크). 법규/노출기준은 비워둠.
 const ADHOC_XLSX_TEMPLATE_B64 = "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";
 const ADHOC_CAT_LABEL = {'기계적요인':'기계(설비)적\n요인','전기적요인':'전기적\n요인','화학적요인':'화학적\n요인','생물학적요인':'생물학적\n요인','작업특성요인':'작업특성\n요인','작업환경요인':'작업환경\n요인'};
-function adhocIsRisk(r){
-  if(!r || !r.linkedIncidentId) return false;
-  const inc = (DataStore.get(PATHS.incidents)||{})[r.linkedIncidentId];
-  return !!(inc && inc.hasInvestigationReport);
+/* ============================================================
+   수시 위험성평가 — 정기 위험성평가와 완전히 분리된 별도 문서 (risk_adhoc)
+   - 사고접수에서 「조사표」를 체크하면 문서가 자동으로 만들어지고(사고 내용은 문서 안에 복사해 저장),
+     체크를 풀거나 사고접수를 삭제해도 문서는 남는다. 사고가 없는 수시평가(설비 신규·변경 등)는 직접 등록한다.
+   - 문서 1개 = 사고(또는 변경 건) 1건 = 수시 양식 엑셀 1개. 요인(factors)은 같은 시트 아래 행으로 이어 쓴다.
+   - 쓰기: 마스터·안전환경부 / 읽기: 그 밖의 관리 계정 (Firebase 규칙 risk_adhoc)
+============================================================= */
+// 수시평가 실시 사유 — 「사업장 위험성평가에 관한 지침」 제15조 수시평가 사유(개정 전 고시 기준 6가지). 시행 중인 고시 원문과 다르면 이 목록만 고치면 된다.
+const ADHOC_REASONS = [
+  '사업장 건설물의 설치·이전·변경 또는 해체',
+  '기계·기구, 설비, 원재료 등의 신규 도입 또는 변경',
+  '건설물, 기계·기구, 설비 등의 정비 또는 보수',
+  '작업방법 또는 작업절차의 신규 도입 또는 변경',
+  '중대산업사고 또는 산업재해 발생',
+  '그 밖에 사업주가 필요하다고 판단한 경우'
+];
+const ADHOC_REASON_ACCIDENT = ADHOC_REASONS[4];
+function adhocCanWrite(){ return State.mode==='admin' || isSafetyDept(); }
+function adhocFactors(doc){
+  const o = (doc && doc.factors) || {};
+  return Object.keys(o).map(k=>Object.assign({fid:k}, o[k])).sort((a,b)=> (a.ord||0)-(b.ord||0) || (a.createdAt||0)-(b.createdAt||0));
 }
+function adhocDocs(){
+  return objToArr(DataStore.get(PATHS.riskAdhoc)).sort((a,b)=> String(b.baseDate||'').localeCompare(String(a.baseDate||'')) || (b.createdAt||0)-(a.createdAt||0));
+}
+function adhocIncidentSnapshot(inc){
+  if(!inc) return null;
+  const typeText = inc.accidentType ? (inc.accidentType==='기타(직접입력)' ? (inc.accidentTypeOther||'기타') : (ACCIDENT_TYPE_KO[inc.accidentType]||inc.accidentType)) : '';
+  return { datetime:inc.datetime||'', process:inc.process||'', location:inc.location||'', description:inc.description||'', accidentType:typeText, injurySeverity:inc.injurySeverity||'' };
+}
+const ACCIDENT_TYPE_KO = (()=>{ try{ const o={}; (typeof ACCIDENT_TYPES!=='undefined'?ACCIDENT_TYPES:[]).forEach(a=>{ o[a]=a; }); return o; }catch(e){ return {}; } })();
+function adhocBaseDateOf(inc){ const d = new Date(inc && (inc.datetime||inc.createdAt)); if(isNaN(d)) return todayStr(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+// 사고접수에서 「조사표」를 체크했을 때 — 이미 만든 문서가 있으면 그대로 두고, 없으면 새로 만든다(체크를 풀어도 지우지 않음)
+async function adhocEnsureFromIncident(incId){
+  try{
+    const inc = (DataStore.get(PATHS.incidents)||{})[incId]; if(!inc) return false;
+    const id = 'inc_'+incId;
+    ensurePathsSubscribed([PATHS.riskAdhoc]);
+    if((DataStore.get(PATHS.riskAdhoc)||{})[id]) return false;
+    if(db){ const sn = await db.ref(PATHS.riskAdhoc+'/'+id).once('value'); if(sn.exists()) return false; }
+    // 사고접수 때 자동 등록된 정기 위험성평가 건의 내용을 복사해서 시작(복사만 하고 서로 연결하지 않음)
+    const factors = {}; let ord = 0;
+    objToArr(DataStore.get(PATHS.risks)).filter(r=>r.linkedIncidentId===incId).forEach(r=>{
+      const fid = 'f_'+Date.now().toString(36)+'_'+(++ord);
+      factors[fid] = { ord, createdAt:Date.now()+ord, hazardCategory:r.hazardCategory||'', hazardDetailType:r.hazardDetailType||'',
+        hazard: cleanHazardTextForExport(r.hazard||''), currentMeasures:r.currentMeasures||'', frequency:r.frequency||'', severity:r.severity||'',
+        measures:r.measures||'', afterFrequency:r.afterFrequency||'', afterSeverity:r.afterSeverity||'', assignee:r.assignee||rkProcMgr(r.process),
+        completedDate:r.completedDate||'', photoAfter:r.photoAfter||'' };
+    });
+    await DataStore.update(PATHS.riskAdhoc, id, { process:inc.process||'', reason:ADHOC_REASON_ACCIDENT, reasonOther:'', baseDate:adhocBaseDateOf(inc),
+      incidentId:incId, incident:adhocIncidentSnapshot(inc), factors, createdAt:Date.now(), createdBy:State.mode==='admin'?'마스터':(State.dept||'') });
+    return true;
+  }catch(err){ console.warn('[수시 문서 생성 실패]', err); return false; }
+}
+
+function adhocDocSummary(d){
+  const fs = adhocFactors(d); const done = fs.filter(f=>f.completedDate).length;
+  return { n:fs.length, done };
+}
+
+function renderAdhocView(el){
+  const isManager = State.mode==='admin' || State.mode==='dept';
+  ensurePathsSubscribed([PATHS.riskAdhoc, PATHS.incidents]);
+  const canW = adhocCanWrite();
+  const q = (State.filters.adhocSearch||'').trim().toLowerCase();
+  const docsAll = adhocDocs();
+  const years = Array.from(new Set(docsAll.map(d=>String(d.baseDate||'').slice(0,4)).filter(Boolean))).sort().reverse();
+  const yf = State.filters.adhocYear || '전체';
+  el.innerHTML = `
+    <div class="toolbar" style="flex-wrap:wrap;row-gap:8px;">
+      <div class="tabs" id="riskKindTabs">${(State.mode==='admin'?['정기','수시','정보']:['정기','수시']).map(k=>`<button class="tab ${riskKindNow()===k?'active':''}" data-k="${k}">${k==='정보'?'평가대상·정보조사':k+' 위험성평가'}</button>`).join('')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <select id="adhocYear" class="btn btn-sm" style="font-weight:700;"><option value="전체">전체 연도</option>${years.map(y=>`<option value="${y}" ${yf===y?'selected':''}>${y}년</option>`).join('')}</select>
+        <button class="btn btn-sm" id="adhocXlsBtn">${icon('file-check',14)} 수시 양식 다운로드</button>
+        ${State.mode==='admin' ? `<button class="btn btn-sm" id="adhocDelBtn" style="display:none;color:#B23A3A;border-color:#E3B5B5;">선택 삭제</button>` : ''}
+        ${canW ? `<button class="btn btn-primary" id="adhocAddBtn">${icon('plus',15)} 수시 위험성평가 등록</button>` : ''}
+      </div>
+    </div>
+    <div class="toolbar" style="margin-top:-4px;"><input type="text" id="adhocSearch" class="searchbox" placeholder="검색 (공정·실시 사유·사고 내용·위험요인)" value="${esc(State.filters.adhocSearch||'')}" style="max-width:300px;"></div>
+    <p class="hint" style="margin:2px 2px 10px;">사고접수에서 「조사표」를 체크하면 문서가 자동으로 만들어집니다. 사고가 없는 수시평가(설비 신규·변경, 작업방법 변경 등)는 「등록」으로 직접 만드세요. 정기 위험성평가와는 따로 저장되어 서로 영향을 주지 않습니다.</p>
+    <div id="adhocListArea"></div>`;
+  el.querySelectorAll('#riskKindTabs .tab').forEach(b=>b.addEventListener('click', ()=>{ State.filters.risksKind = b.dataset.k; renderRisks(); }));
+  document.getElementById('adhocYear').addEventListener('change', e=>{ State.filters.adhocYear = e.target.value; renderAdhocList(); });
+  document.getElementById('adhocSearch').addEventListener('input', e=>{ State.filters.adhocSearch = e.target.value; renderAdhocList(); });
+  if(canW) document.getElementById('adhocAddBtn').addEventListener('click', ()=> openAdhocDocModal(null));
+  document.getElementById('adhocXlsBtn').addEventListener('click', ()=>{
+    const ck = Array.from(document.querySelectorAll('.adhoc-ck:checked')).map(c=>c.dataset.id);
+    const list = ck.length ? ck.map(id=>(DataStore.get(PATHS.riskAdhoc)||{})[id] && Object.assign({id}, DataStore.get(PATHS.riskAdhoc)[id])).filter(Boolean) : adhocFilteredDocs();
+    generateAdhocExcel(list);
+  });
+  const del = document.getElementById('adhocDelBtn');
+  if(del) del.addEventListener('click', async ()=>{
+    const ck = Array.from(document.querySelectorAll('.adhoc-ck:checked')).map(c=>c.dataset.id); if(!ck.length) return;
+    if(!confirm(`선택한 수시 위험성평가 ${ck.length}건을 휴지통으로 보낼까요?\n(30일간 복원할 수 있습니다)`)) return;
+    let okN = 0; for(const id of ck){ if(await trashMove('riskAdhoc', PATHS.riskAdhoc, id)) okN++; }
+    toast(`${okN}건을 휴지통으로 이동했습니다`); renderAdhocList();
+  });
+  renderAdhocList();
+}
+function adhocFilteredDocs(){
+  const q = (State.filters.adhocSearch||'').trim().toLowerCase();
+  const yf = State.filters.adhocYear || '전체';
+  return adhocDocs().filter(d=>{
+    if(yf!=='전체' && String(d.baseDate||'').slice(0,4)!==yf) return false;
+    if(!q) return true;
+    const hay = [d.process, d.reason, d.reasonOther, d.incident&&d.incident.description, d.incident&&d.incident.location].concat(adhocFactors(d).map(f=>f.hazard)).join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+function renderAdhocList(){
+  const area = document.getElementById('adhocListArea'); if(!area) return;
+  const docs = adhocFilteredDocs();
+  if(!docs.length){ area.innerHTML = `<div class="empty-state" style="padding:36px;text-align:center;color:var(--ink-faint);">등록된 수시 위험성평가가 없습니다.</div>`; return; }
+  area.innerHTML = `<div class="table-wrap"><table><thead><tr>
+    ${State.mode==='admin' ? '<th class="tight"></th>' : '<th class="tight"></th>'}<th>기준일</th><th>공정</th><th>실시 사유</th><th>사고 내용</th><th class="tight">요인</th><th class="tight">완료</th></tr></thead><tbody>
+    ${docs.map(d=>{ const s = adhocDocSummary(d); const rs = d.reason===ADHOC_REASONS[5] && d.reasonOther ? `그 밖의 사유 — ${d.reasonOther}` : d.reason;
+      return `<tr class="adhoc-row" data-id="${esc(d.id)}" style="cursor:pointer;"><td onclick="event.stopPropagation()"><input type="checkbox" class="adhoc-ck" data-id="${esc(d.id)}"></td>
+        <td class="mono">${esc(String(d.baseDate||'').replace(/-/g,'.'))}</td><td class="cell-strong">${esc(d.process||'-')}</td><td style="white-space:normal;max-width:260px;">${esc(rs||'-')}</td>
+        <td style="white-space:normal;max-width:320px;">${esc(String((d.incident&&d.incident.description)||'').slice(0,60))}</td><td class="mono">${s.n}</td><td class="mono">${s.done}/${s.n}</td></tr>`; }).join('')}
+    </tbody></table></div>`;
+  area.querySelectorAll('.adhoc-row').forEach(tr=>tr.addEventListener('click', ()=> openAdhocDetail(tr.dataset.id)));
+  const del = document.getElementById('adhocDelBtn');
+  area.querySelectorAll('.adhoc-ck').forEach(c=>c.addEventListener('change', ()=>{ if(del) del.style.display = area.querySelector('.adhoc-ck:checked') ? '' : 'none'; }));
+}
+
+function openAdhocDetail(id){
+  const d0 = (DataStore.get(PATHS.riskAdhoc)||{})[id]; if(!d0) return;
+  const d = Object.assign({id}, d0); const canW = adhocCanWrite();
+  const fs = adhocFactors(d); const inc = d.incident || null;
+  const rs = d.reason===ADHOC_REASONS[5] && d.reasonOther ? `${d.reason} — ${d.reasonOther}` : d.reason;
+  showModal(`<div class="modal-head"><h3>수시 위험성평가</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <dl class="detail-grid">
+        <dt>기준일</dt><dd class="mono">${esc(String(d.baseDate||'').replace(/-/g,'.'))} <span class="hint">(조치요구일 = 기준일부터 한 달)</span></dd>
+        <dt>공정</dt><dd>${esc(d.process||'-')}</dd>
+        <dt>실시 사유</dt><dd>${esc(rs||'-')}</dd>
+        ${inc ? `<dt>사고 내용</dt><dd>${esc(String(inc.datetime||'').replace('T',' ').slice(0,16))} · ${esc(inc.location||'')}<br>${esc(inc.description||'')}${inc.accidentType?`<br><span class="hint">사고유형: ${esc(inc.accidentType)}</span>`:''}<br><span class="hint">※ 문서를 만들 때 복사해 둔 내용입니다. 사고접수를 고치거나 지워도 바뀌지 않습니다.</span></dd>` : ''}
+        ${d.note ? `<dt>비고</dt><dd>${esc(d.note)}</dd>` : ''}
+      </dl>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;"><b>위험요인 (${fs.length}건)</b>${canW?`<button class="btn btn-sm btn-primary" id="adFactorAdd">＋ 요인 추가</button>`:''}</div>
+      ${fs.length ? `<div class="table-wrap"><table><thead><tr><th class="tight">번호</th><th>위험분류</th><th>위험요인</th><th>현재 조치</th><th class="tight">위험성</th><th>감소대책</th><th class="tight">개선후</th><th>담당자</th><th class="tight">완료일</th><th class="tight"></th></tr></thead><tbody>
+        ${fs.map((f,i)=>{ const sc=(Number(f.frequency)||0)*(Number(f.severity)||0); const af=(Number(f.afterFrequency)||0)*(Number(f.afterSeverity)||0);
+          return `<tr><td class="mono">${i+1}</td><td style="white-space:normal;">${esc(hazardCatText(f)||'-')}</td><td style="white-space:normal;max-width:220px;">${esc(f.hazard||'')}</td><td style="white-space:normal;max-width:180px;">${esc(f.currentMeasures||'')}</td>
+          <td class="mono">${sc?`${f.frequency}×${f.severity}=${sc}`:'-'}</td><td style="white-space:normal;max-width:220px;">${esc(f.measures||'')}</td><td class="mono">${af?af:'-'}</td><td>${esc(f.assignee||'')}</td><td class="mono">${esc(String(f.completedDate||'').replace(/-/g,'.'))}</td>
+          <td style="white-space:nowrap;">${canW?`<button class="btn btn-sm ad-fe" data-f="${esc(f.fid)}">수정</button> <button class="btn btn-sm ad-fd" data-f="${esc(f.fid)}" style="color:#B23A3A;">삭제</button>`:''}</td></tr>`; }).join('')}
+      </tbody></table></div>` : `<p class="hint">등록된 위험요인이 없습니다. ${canW?'「요인 추가」로 입력하세요.':''}</p>`}
+    </div>
+    <div class="modal-foot">
+      ${State.mode==='admin' ? `<button class="btn" id="adDel" style="color:#B23A3A;">삭제</button>` : ''}
+      ${canW ? `<button class="btn" id="adEdit">문서 정보 수정</button>` : ''}
+      <button class="btn" id="adXls">${icon('file-check',14)} 엑셀</button>
+      <button class="btn" data-close>닫기</button>
+    </div>`);
+  { const bx = document.getElementById('modalBox'); bx.style.maxWidth='1100px'; bx.style.width='min(96vw, 1100px)'; }
+  document.getElementById('adXls').addEventListener('click', ()=> generateAdhocExcel([d]));
+  if(canW){
+    document.getElementById('adEdit').addEventListener('click', ()=>{ closeModal(); openAdhocDocModal(d); });
+    document.getElementById('adFactorAdd').addEventListener('click', ()=>{ closeModal(); openAdhocFactorModal(id, null); });
+    document.querySelectorAll('.ad-fe').forEach(b=>b.addEventListener('click', ()=>{ closeModal(); openAdhocFactorModal(id, b.dataset.f); }));
+    document.querySelectorAll('.ad-fd').forEach(b=>b.addEventListener('click', async ()=>{
+      if(!confirm('이 위험요인을 삭제할까요?')) return;
+      const cur = Object.assign({}, ((DataStore.get(PATHS.riskAdhoc)||{})[id]||{}).factors||{}); delete cur[b.dataset.f];
+      await DataStore.update(PATHS.riskAdhoc, id, { factors:cur, updatedAt:Date.now() }); toast('삭제했습니다'); openAdhocDetail(id);
+    }));
+  }
+  if(State.mode==='admin'){
+    document.getElementById('adDel').addEventListener('click', async ()=>{
+      if(!confirm('이 수시 위험성평가를 휴지통으로 보낼까요? (30일간 복원 가능)')) return;
+      if(await trashMove('riskAdhoc', PATHS.riskAdhoc, id)){ closeModal(); toast('휴지통으로 이동했습니다'); renderRisks(); }
+    });
+  }
+}
+
+function openAdhocDocModal(doc){
+  const isEdit = !!doc; const v = doc || { process:'', reason:'', reasonOther:'', baseDate:todayStr(), note:'' };
+  const incs = objToArr(DataStore.get(PATHS.incidents)).sort((a,b)=> String(b.datetime||'').localeCompare(String(a.datetime||''))).slice(0,80);
+  showModal(`<div class="modal-head"><h3>${isEdit?'수시 위험성평가 정보 수정':'수시 위험성평가 등록'}</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>공정 *</label><select id="ad_process"><option value="">선택</option>${PROCESS_OPTIONS_WITH_TECH.map(p=>`<option value="${esc(p)}" ${v.process===p?'selected':''}>${esc(p)}</option>`).join('')}</select></div>
+      <div class="field"><label>실시 사유 * <span class="hint" style="font-weight:400;">— 사업장 위험성평가에 관한 지침 제15조 수시평가 사유</span></label>
+        <select id="ad_reason"><option value="">선택</option>${ADHOC_REASONS.map(r=>`<option value="${esc(r)}" ${v.reason===r?'selected':''}>${esc(r)}</option>`).join('')}</select>
+        <input type="text" id="ad_reasonOther" placeholder="그 밖의 사유를 직접 입력" value="${esc(v.reasonOther||'')}" style="margin-top:8px;${v.reason===ADHOC_REASONS[5]?'':'display:none;'}">
+      </div>
+      <div class="field"><label>기준일 * <span class="hint" style="font-weight:400;">— 사고 발생일 또는 변경(도입) 예정일. 엑셀 조치요구일은 이 날짜부터 한 달입니다</span></label><input type="date" id="ad_baseDate" value="${esc(v.baseDate||'')}"></div>
+      ${isEdit ? '' : `<div class="field" id="ad_incWrap" style="${v.reason===ADHOC_REASON_ACCIDENT?'':'display:none;'}"><label>연결할 사고 <span class="hint" style="font-weight:400;">— 선택(사고 내용이 문서에 복사됩니다)</span></label>
+        <select id="ad_inc"><option value="">연결 안 함</option>${incs.map(i=>`<option value="${esc(i.id)}">${esc(String(i.datetime||'').replace('T',' ').slice(0,10))} · ${esc(i.process||'')} · ${esc(String(i.description||'').slice(0,40))}</option>`).join('')}</select></div>`}
+      <div class="field"><label>비고</label><textarea id="ad_note" rows="2" placeholder="예: 신규 설비명, 변경 내용 등">${esc(v.note||'')}</textarea></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="adSave">저장</button></div>`);
+  const rsel = document.getElementById('ad_reason');
+  rsel.addEventListener('change', ()=>{
+    document.getElementById('ad_reasonOther').style.display = rsel.value===ADHOC_REASONS[5] ? '' : 'none';
+    const w = document.getElementById('ad_incWrap'); if(w) w.style.display = rsel.value===ADHOC_REASON_ACCIDENT ? '' : 'none';
+  });
+  const isel = document.getElementById('ad_inc');
+  if(isel) isel.addEventListener('change', ()=>{
+    const inc = (DataStore.get(PATHS.incidents)||{})[isel.value]; if(!inc) return;
+    document.getElementById('ad_process').value = inc.process||''; document.getElementById('ad_baseDate').value = adhocBaseDateOf(inc);
+  });
+  document.getElementById('adSave').addEventListener('click', async ()=>{
+    const process = document.getElementById('ad_process').value, reason = rsel.value, baseDate = document.getElementById('ad_baseDate').value;
+    const reasonOther = document.getElementById('ad_reasonOther').value.trim(), note = document.getElementById('ad_note').value.trim();
+    if(!process || !reason || !baseDate){ toast('공정·실시 사유·기준일을 입력해주세요'); return; }
+    if(reason===ADHOC_REASONS[5] && !reasonOther){ toast('그 밖의 사유를 입력해주세요'); return; }
+    const data = { process, reason, reasonOther: reason===ADHOC_REASONS[5] ? reasonOther : '', baseDate, note, updatedAt:Date.now() };
+    if(isEdit){ await DataStore.update(PATHS.riskAdhoc, doc.id, data); toast('저장했습니다'); closeModal(); openAdhocDetail(doc.id); return; }
+    const incId = isel ? isel.value : '';
+    if(incId){ data.incidentId = incId; data.incident = adhocIncidentSnapshot((DataStore.get(PATHS.incidents)||{})[incId]); }
+    data.createdAt = Date.now(); data.createdBy = State.mode==='admin' ? '마스터' : (State.dept||''); data.factors = {};
+    const newId = await DataStore.push(PATHS.riskAdhoc, data);
+    toast('등록했습니다 — 위험요인을 추가해주세요'); closeModal(); renderRisks(); if(newId) openAdhocDetail(newId);
+  });
+}
+
+function openAdhocFactorModal(docId, fid){
+  const doc = (DataStore.get(PATHS.riskAdhoc)||{})[docId]; if(!doc) return;
+  const f = fid ? ((doc.factors||{})[fid]||{}) : {};
+  const v = Object.assign({ assignee: rkProcMgr(doc.process) }, f);
+  showModal(`<div class="modal-head"><h3>${fid?'위험요인 수정':'위험요인 추가'} — ${esc(doc.process||'')}</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body" style="max-height:70vh;overflow:auto;">
+      <div class="row2">
+        <div class="field"><label>위험분류</label><select id="af_cat"><option value="">선택 안 함</option>${Object.keys(HAZARD_SUBCATEGORIES).map(c=>`<option value="${c}" ${v.hazardCategory===c?'selected':''}>${c}</option>`).join('')}</select></div>
+        <div class="field"><label>위험세부분류</label><select id="af_det" ${v.hazardCategory?'':'disabled'}><option value="">${v.hazardCategory?'선택 안 함':'먼저 위험분류를 선택하세요'}</option>${(HAZARD_SUBCATEGORIES[v.hazardCategory]||[]).map(x=>`<option value="${x}" ${v.hazardDetailType===x?'selected':''}>${x}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>위험요인 (위험 상황 및 결과) *</label><textarea id="af_hazard" rows="3">${esc(v.hazard||'')}</textarea></div>
+      <div class="field"><label>현재 안전보건조치</label><textarea id="af_cur" rows="2">${esc(v.currentMeasures||'')}</textarea></div>
+      <div class="row2">
+        <div class="field"><label>가능성(빈도) *</label><select id="af_f"><option value="">선택</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(v.frequency)===n?'selected':''}>${t('freq_'+n)}</option>`).join('')}</select></div>
+        <div class="field"><label>중대성(강도) *</label><select id="af_s"><option value="">선택</option>${[1,2,3,4].map(n=>`<option value="${n}" ${Number(v.severity)===n?'selected':''}>${t('sev_'+n)}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>감소대책 *</label><textarea id="af_meas" rows="3">${esc(v.measures||'')}</textarea></div>
+      <div class="field"><label>담당자 <span class="hint" style="font-weight:400;">— 해당 공정 관리자</span></label><input type="text" id="af_who" value="${esc(v.assignee||'')}"></div>
+      <div class="divider"></div>
+      <p class="hint" style="font-weight:700;">개선 완료 후 입력 (완료 전에는 비워 두세요)</p>
+      <div class="row2">
+        <div class="field"><label>개선후 가능성</label><select id="af_af"><option value="">-</option>${[1,2,3,4,5].map(n=>`<option value="${n}" ${Number(v.afterFrequency)===n?'selected':''}>${t('freq_'+n)}</option>`).join('')}</select></div>
+        <div class="field"><label>개선후 중대성</label><select id="af_as"><option value="">-</option>${[1,2,3,4].map(n=>`<option value="${n}" ${Number(v.afterSeverity)===n?'selected':''}>${t('sev_'+n)}</option>`).join('')}</select></div>
+      </div>
+      <div class="field"><label>완료일</label><input type="date" id="af_done" value="${esc(v.completedDate||'')}"></div>
+      <div class="field"><label>완료 사진</label>${photoFieldHtml('af_photo', v.photoAfter, v.photoAfter?`<p class="hint">${t('hint_photo_replace')}</p>`:'')}</div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="afSave">저장</button></div>`);
+  bindPhotoField('af_photo', 'risk-photos');
+  const cat = document.getElementById('af_cat'), det = document.getElementById('af_det');
+  cat.addEventListener('change', ()=>{
+    const list = HAZARD_SUBCATEGORIES[cat.value]||[]; det.disabled = !cat.value;
+    det.innerHTML = `<option value="">${cat.value?'선택 안 함':'먼저 위험분류를 선택하세요'}</option>` + list.map(x=>`<option value="${x}">${x}</option>`).join('');
+  });
+  document.getElementById('afSave').addEventListener('click', async ()=>{
+    const g = id=> document.getElementById(id).value.trim();
+    const hazard = g('af_hazard'), meas = g('af_meas'), fq = g('af_f'), sv = g('af_s');
+    if(!hazard || !meas || !fq || !sv){ toast('위험요인·가능성·중대성·감소대책을 입력해주세요'); return; }
+    const pin = document.getElementById('af_photo'); let photo = v.photoAfter||'';
+    if(pin.dataset.removed==='1') photo = '';
+    if(pin.dataset.uploadedUrl) photo = pin.dataset.uploadedUrl;
+    else if(pin.files && pin.files[0]){ try{ photo = await uploadFileToStorage(await compressImageFile(pin.files[0]), 'risk-photos'); }catch(e){ toast('사진 업로드에 실패했습니다'); return; } }
+    const cur = Object.assign({}, doc.factors||{});
+    const key = fid || ('f_'+Date.now().toString(36)+'_'+Math.floor(Math.random()*1e5));
+    const prev = cur[key] || {};
+    cur[key] = Object.assign({}, prev, { ord: prev.ord || (Object.keys(cur).length+1), createdAt: prev.createdAt || Date.now(),
+      hazardCategory:cat.value, hazardDetailType:det.value, hazard, currentMeasures:g('af_cur'), frequency:Number(fq), severity:Number(sv), measures:meas,
+      assignee:g('af_who'), afterFrequency:g('af_af')?Number(g('af_af')):'', afterSeverity:g('af_as')?Number(g('af_as')):'', completedDate:g('af_done'), photoAfter:photo });
+    await DataStore.update(PATHS.riskAdhoc, docId, { factors:cur, updatedAt:Date.now() });
+    toast('저장했습니다'); closeModal(); openAdhocDetail(docId);
+  });
+}
+
 function adhocYmd(d){ // yy.mm.dd
   const x = new Date(d); if(isNaN(x)) return '';
   return String(x.getFullYear()).slice(2)+'.'+String(x.getMonth()+1).padStart(2,'0')+'.'+String(x.getDate()).padStart(2,'0');
@@ -5004,52 +5268,37 @@ function adhocPhotoBytes(src){ // data URL이면 바로, 주소(URL)면 내려�
 }
 
 async function generateAdhocExcel(list){
-  list = (list||[]).filter(adhocIsRisk);
-  if(list.length===0){ toast('수시 위험성평가(조사표 체크된 사고 건)가 없습니다'); return; }
+  list = (list||[]).filter(Boolean);
+  if(list.length===0){ toast('다운로드할 수시 위험성평가가 없습니다'); return; }
   if(typeof PizZip==='undefined'){ toast('문서 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.'); return; }
   try{
-    const incidents = DataStore.get(PATHS.incidents)||{};
-    // 사고 1건 = 문서 1개(4시트). 한 사고에 요인이 여러 개면 같은 시트 아래 행으로 이어 씀
-    const groups = {};
-    list.forEach(r=>{ (groups[r.linkedIncidentId] = groups[r.linkedIncidentId] || []).push(r); });
-    const incIds = Object.keys(groups).sort((a,b)=>{
-      const da = new Date(incidents[a].datetime||incidents[a].createdAt||0), db = new Date(incidents[b].datetime||incidents[b].createdAt||0);
-      return da-db;
-    });
-    const files = [];
-    const used = {};
+    // 문서 1건 = 엑셀 1개(4시트). 요인이 여러 개면 같은 시트 아래 행으로 이어 씀
+    const docs = list.slice().sort((a,b)=> String(a.baseDate||'').localeCompare(String(b.baseDate||'')));
+    const files = []; const used = {};
     ADHOC_NOTES.length = 0;
-    for(const id of incIds){
-      const inc = incidents[id];
-      const rows = groups[id].map(r=>({r, inc}));
-      const bytes = await adhocBuildBook(rows);
-      const proc = String(rows[0].r.process || inc.process || '공정미상').replace(/[\\/:*?"<>|]/g,'');
-      let name = `수시위험성평가_${proc}_${adhocYmd(inc.datetime||inc.createdAt).replace(/\./g,'')}`;
+    for(const d of docs){
+      const inc = { datetime:d.baseDate, process:d.process||'' };
+      const rows = adhocFactors(d).map(fc=>({ r:Object.assign({process:d.process||''}, fc), inc }));
+      if(!rows.length) ADHOC_NOTES.push('위험요인이 없는 문서가 있습니다');
+      const bytes = await adhocBuildBook(rows, d);
+      const proc = String(d.process || '공정미상').replace(/[\\/:*?"<>|]/g,'');
+      let name = `수시위험성평가_${proc}_${adhocYmd(d.baseDate).replace(/\./g,'')}`;
       used[name] = (used[name]||0)+1; if(used[name]>1) name += `_${used[name]}`;
       files.push({name: name+'.xlsx', bytes});
     }
     const mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     let blob, fname;
-    if(files.length===1){
-      blob = new Blob([files[0].bytes], {type:mime}); fname = files[0].name;
-    }else{
-      const z = new PizZip();
-      files.forEach(f=> z.file(f.name, f.bytes));
-      blob = z.generate({type:'blob', mimeType:'application/zip'}); fname = `수시위험성평가_${todayStr()}.zip`;
-    }
+    if(files.length===1){ blob = new Blob([files[0].bytes], {type:mime}); fname = files[0].name; }
+    else{ const z = new PizZip(); files.forEach(f=> z.file(f.name, f.bytes)); blob = z.generate({type:'blob', mimeType:'application/zip'}); fname = `수시위험성평가_${todayStr()}.zip`; }
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = fname;
+    const a = document.createElement('a'); a.href = url; a.download = fname;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(()=>URL.revokeObjectURL(url), 5000);
-    toast((files.length===1 ? '수시 위험성평가를 다운로드합니다' : `수시 위험성평가 ${files.length}건(사고별 파일)을 zip으로 다운로드합니다`) + (ADHOC_NOTES.length ? ' — ※ '+Array.from(new Set(ADHOC_NOTES))[0] : ''));
-  }catch(e){
-    console.error(e);
-    toast('수시 문서 생성 중 오류가 발생했습니다.');
-  }
+    toast((files.length===1 ? '수시 위험성평가를 다운로드합니다' : `수시 위험성평가 ${files.length}건을 zip으로 다운로드합니다`) + (ADHOC_NOTES.length ? ' — ※ '+Array.from(new Set(ADHOC_NOTES)).join(' / ') : ''));
+  }catch(e){ console.error(e); toast('수시 문서 생성 중 오류가 발생했습니다.'); }
 }
 const ADHOC_NOTES = [];
-async function adhocBuildBook(allRows){
+async function adhocBuildBook(allRows, doc){
   // allRows: [{r:위험성평가, inc:사고}] — 한 사고의 요인들. 반환: xlsx 바이트
     const binary = atob(ADHOC_XLSX_TEMPLATE_B64);
     const bytes = new Uint8Array(binary.length);
@@ -6450,19 +6699,12 @@ function openRiskDetail(id){
       ${isAdmin ? `<button class="btn" id="delBtn">${t('btn_delete')}</button><button class="btn btn-primary" id="editBtn">${t('btn_edit')}</button>` : ''}
       ${(State.mode==='dept' && r.status!=='완료') ? `<button class="btn btn-primary" id="editBtn">${t('btn_edit')}</button>` : ''}
       ${(State.mode==='user' && r.status==='접수' && getMyOwnedIds('isc_my_risks').includes(id)) ? `<button class="btn btn-primary" id="editBtn">${t('btn_edit')}</button>` : ''}
-      ${(isManager && adhocIsRisk(r)) ? `<button class="btn" id="addFactorBtn" title="같은 사고에서 요인이 여러 개일 때 — 수시 양식에 아래 행으로 이어집니다">＋ 이 사고에 요인 추가</button>` : ''}
       <button class="btn" data-close>${t('btn_close')}</button>
     </div>
   `);
   bindImageZoom(document.getElementById('modalBox') || document);
   if(document.getElementById('editBtn')){
     document.getElementById('editBtn').addEventListener('click', ()=>{ closeModal(); openRiskModal(r); });
-  }
-  if(document.getElementById('addFactorBtn')){
-    document.getElementById('addFactorBtn').addEventListener('click', ()=>{
-      closeModal();
-      openRiskModal(null, { linkedIncidentId:r.linkedIncidentId, process:r.process, task:r.task||'', reporter:r.reporter||'' });
-    });
   }
   if(State.mode==='admin'){
     document.getElementById('delBtn').addEventListener('click', async ()=>{
@@ -7331,6 +7573,7 @@ function openIncidentModal(existing){
     }
     if(isEdit){
       await DataStore.update(PATHS.incidents, existing.id, data);
+      if(data.hasInvestigationReport) await adhocEnsureFromIncident(existing.id);
       toast(t('toast_incident_updated'));
       closeModal(); renderIncidents();
     }else{
@@ -7352,6 +7595,7 @@ function openIncidentModal(existing){
         linkedIncidentId: newId,
         createdAt: Date.now(),
       });
+      if(data.hasInvestigationReport) await adhocEnsureFromIncident(newId);
       closeModal();
       if(State.mode!=='admin'){
         addMyOwnedId('isc_my_incidents', newId);
@@ -7440,11 +7684,12 @@ function openIncidentDetail(id){
     const invChk = document.getElementById('dtlHasInv');
     if(invChk) invChk.addEventListener('change', async ()=>{
       await DataStore.update(PATHS.incidents, id, { hasInvestigationReport: invChk.checked });
+      if(invChk.checked) await adhocEnsureFromIncident(id);
       const label = document.getElementById('dtlHasInvLabel');
       label.textContent = invChk.checked ? '작성 완료' : '미작성';
       label.style.background = invChk.checked ? '#3B82F6' : 'var(--line)';
       label.style.color = invChk.checked ? '#fff' : 'var(--ink-soft)';
-      toast(invChk.checked ? '저장되었습니다 — 위험성평가의 "수시" 탭에 반영됩니다' : '저장되었습니다 — 위험성평가의 "수시" 탭에서 빠집니다');
+      toast(invChk.checked ? '저장되었습니다 — 위험성평가의 "수시" 탭에 문서가 만들어집니다' : '저장되었습니다 (이미 만들어진 수시 문서는 그대로 남습니다)');
       renderIncidents();
     });
   }
