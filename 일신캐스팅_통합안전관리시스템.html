@@ -4985,19 +4985,58 @@ async function adhocEnsureFromIncident(incId){
     ensurePathsSubscribed([PATHS.riskAdhoc]);
     if((DataStore.get(PATHS.riskAdhoc)||{})[id]) return false;
     if(db){ const sn = await db.ref(PATHS.riskAdhoc+'/'+id).once('value'); if(sn.exists()) return false; }
-    // 사고접수 때 자동 등록된 정기 위험성평가 건의 내용을 복사해서 시작(복사만 하고 서로 연결하지 않음)
+    // 정기 쪽 평가가 이미 끝난 건(점수·감소대책 입력됨)만 복사해서 시작한다. 사고접수 직후의 빈 뼈대 건은 복사하지 않는다.
+    // 나중에 정기 평가를 마친 뒤에는 수시 상세의 「정기에서 복사」로 가져올 수 있다.
     const factors = {}; let ord = 0;
-    objToArr(DataStore.get(PATHS.risks)).filter(r=>r.linkedIncidentId===incId).forEach(r=>{
-      const fid = 'f_'+Date.now().toString(36)+'_'+(++ord);
-      factors[fid] = { ord, createdAt:Date.now()+ord, hazardCategory:r.hazardCategory||'', hazardDetailType:r.hazardDetailType||'',
-        hazard: cleanHazardTextForExport(r.hazard||''), currentMeasures:r.currentMeasures||'', frequency:r.frequency||'', severity:r.severity||'',
-        measures:r.measures||'', afterFrequency:r.afterFrequency||'', afterSeverity:r.afterSeverity||'', assignee:r.assignee||rkProcMgr(r.process),
-        completedDate:r.completedDate||'', status:r.status||'접수완료', legalBasis:r.legalBasis||'', photoAfter:r.photoAfter||'', photoBefore:r.photoBefore||'', riskType:r.riskType||'', reporter:r.reporter||'' };
+    objToArr(DataStore.get(PATHS.risks)).filter(r=>r.linkedIncidentId===incId && adhocRiskReady(r)).forEach(r=>{
+      const fid = 'f_'+Date.now().toString(36)+'_'+(++ord); factors[fid] = adhocFactorFromRisk(r, ord);
     });
     await DataStore.update(PATHS.riskAdhoc, id, { process:inc.process||'', reason:ADHOC_REASON_ACCIDENT, reasonOther:'', baseDate:adhocBaseDateOf(inc),
       incidentId:incId, incident:adhocIncidentSnapshot(inc), factors, createdAt:Date.now(), createdBy:State.mode==='admin'?'마스터':(State.dept||'') });
     return true;
   }catch(err){ console.warn('[수시 문서 생성 실패]', err); return false; }
+}
+
+// 정기 건의 평가가 끝났는지(가능성·강도·감소대책 입력) — 빈 뼈대 건은 복사 대상에서 제외
+function adhocRiskReady(r){ return !!(Number(r.frequency)>0 && Number(r.severity)>0 && String(r.measures||'').trim()); }
+// 정기 건 → 수시 요인 복사(복사 시점 값만 가져오고 서로 연결하지 않음. srcRiskId는 중복 복사 표시용)
+function adhocFactorFromRisk(r, ord){
+  return { ord, createdAt:Date.now()+ord, srcRiskId:r.id||'', hazardCategory:r.hazardCategory||'', hazardDetailType:r.hazardDetailType||'',
+    hazard: cleanHazardTextForExport(r.hazard||''), currentMeasures:r.currentMeasures||'', frequency:r.frequency||'', severity:r.severity||'',
+    measures:r.measures||'', afterFrequency:r.afterFrequency||'', afterSeverity:r.afterSeverity||'', assignee:r.assignee||rkProcMgr(r.process),
+    completedDate:r.completedDate||'', status:r.status||'접수완료', legalBasis:r.legalBasis||'', photoAfter:r.photoAfter||'', photoBefore:r.photoBefore||'',
+    riskType:r.riskType||'', reporter:r.reporter||'' };
+}
+// 수시 문서 상세에서 「정기에서 복사」 — 정기 위험성평가 건을 골라 요인으로 복사
+function openAdhocCopyFromRegular(docId){
+  const doc = (DataStore.get(PATHS.riskAdhoc)||{})[docId]; if(!doc) return;
+  const have = new Set(Object.values(doc.factors||{}).map(x=>x.srcRiskId).filter(Boolean));
+  const all = objToArr(DataStore.get(PATHS.risks));
+  const linked = doc.incidentId ? all.filter(r=>r.linkedIncidentId===doc.incidentId) : [];
+  const linkedIds = new Set(linked.map(r=>r.id));
+  const same = all.filter(r=>!linkedIds.has(r.id) && r.process===doc.process).sort((a,b)=>riskSortDate(b)-riskSortDate(a)).slice(0,40);
+  const row = (r, tag)=>{ const ready = adhocRiskReady(r), dup = have.has(r.id);
+    return `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 6px;border-bottom:1px solid var(--line);${(!ready||dup)?'opacity:.55;':''}">
+      <input type="checkbox" class="cp-ck" data-id="${esc(r.id)}" ${(!ready||dup)?'disabled':''} style="margin-top:3px;">
+      <span style="flex:1;font-size:13px;line-height:1.5;"><b>${esc(r.process||'')}</b> ${tag?`<span class="hint">[${tag}]</span>`:''} ${esc(cleanHazardTextForExport(r.hazard||'').slice(0,80))}
+      <br><span class="hint">${ready?`점수 ${Number(r.frequency)*Number(r.severity)} · 대책: ${esc(String(r.measures||'').slice(0,50))}`:'정기 평가 미입력(점수·감소대책 없음) — 정기에서 먼저 평가를 마치세요'}${dup?' · 이미 복사됨':''}</span></span></label>`; };
+  showModal(`<div class="modal-head"><h3>정기 위험성평가에서 복사</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body" style="max-height:65vh;overflow:auto;">
+      <p class="hint">복사한 시점의 내용이 수시 문서로 들어가며, 이후에는 서로 따로 관리됩니다.</p>
+      ${linked.length ? `<p class="hint" style="font-weight:700;margin:8px 0 2px;">이 사고에서 등록된 정기 건</p>${linked.map(r=>row(r,'')).join('')}` : ''}
+      <p class="hint" style="font-weight:700;margin:12px 0 2px;">같은 공정(${esc(doc.process||'')})의 최근 정기 건</p>
+      ${same.length ? same.map(r=>row(r,'')).join('') : '<p class="hint">없습니다.</p>'}
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="cpGo">선택한 건 복사</button></div>`);
+  document.getElementById('cpGo').addEventListener('click', async ()=>{
+    const ids = Array.from(document.querySelectorAll('.cp-ck:checked')).map(c=>c.dataset.id);
+    if(!ids.length){ toast('복사할 건을 선택해주세요'); return; }
+    const cur = Object.assign({}, ((DataStore.get(PATHS.riskAdhoc)||{})[docId]||{}).factors||{});
+    let ord = Object.keys(cur).length;
+    ids.forEach(id=>{ const r = all.find(x=>x.id===id); if(!r) return; ord++; cur['f_'+Date.now().toString(36)+'_'+ord+Math.floor(Math.random()*1e4)] = adhocFactorFromRisk(r, ord); });
+    await DataStore.update(PATHS.riskAdhoc, docId, { factors:cur, updatedAt:Date.now() });
+    toast(`${ids.length}건을 복사했습니다`); closeModal(); openAdhocDetail(docId);
+  });
 }
 
 function adhocDocSummary(d){
@@ -5084,7 +5123,7 @@ function openAdhocDetail(id){
         ${inc ? `<dt>사고 내용</dt><dd>${esc(String(inc.datetime||'').replace('T',' ').slice(0,16))} · ${esc(inc.location||'')}<br>${esc(inc.description||'')}${inc.accidentType?`<br><span class="hint">사고유형: ${esc(inc.accidentType)}</span>`:''}<br><span class="hint">※ 문서를 만들 때 복사해 둔 내용입니다. 사고접수를 고치거나 지워도 바뀌지 않습니다.</span></dd>` : ''}
         ${d.note ? `<dt>비고</dt><dd>${esc(d.note)}</dd>` : ''}
       </dl>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;"><b>위험요인 (${fs.length}건)</b>${canW?`<button class="btn btn-sm btn-primary" id="adFactorAdd">＋ 요인 추가</button>`:''}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:14px 0 6px;"><b>위험요인 (${fs.length}건)</b>${canW?`<span style="display:flex;gap:6px;"><button class="btn btn-sm" id="adFactorCopy">정기에서 복사</button><button class="btn btn-sm btn-primary" id="adFactorAdd">＋ 요인 추가</button></span>`:''}</div>
       <div style="margin-bottom:8px;">${riskLegendHtml()}</div>
       ${fs.length ? `<div class="table-wrap"><table><thead><tr><th class="tight">번호</th><th>위험분류</th><th>위험요인</th><th>현재 조치</th><th class="tight">위험성</th><th>감소대책</th><th class="tight">개선후</th><th class="tight">개선 전</th><th class="tight">개선 후 사진</th><th>담당자</th><th class="tight">상태</th><th class="tight">완료일</th><th class="tight"></th></tr></thead><tbody>
         ${fs.map((f,i)=>{ const sc=(Number(f.frequency)||0)*(Number(f.severity)||0); const af=(Number(f.afterFrequency)||0)*(Number(f.afterSeverity)||0);
@@ -5105,6 +5144,7 @@ function openAdhocDetail(id){
   if(canW){
     document.getElementById('adEdit').addEventListener('click', ()=>{ closeModal(); openAdhocDocModal(d); });
     document.getElementById('adFactorAdd').addEventListener('click', ()=>{ closeModal(); openAdhocFactorModal(id, null); });
+    document.getElementById('adFactorCopy').addEventListener('click', ()=>{ closeModal(); openAdhocCopyFromRegular(id); });
     document.querySelectorAll('.ad-fe').forEach(b=>b.addEventListener('click', ()=>{ closeModal(); openAdhocFactorModal(id, b.dataset.f); }));
     document.querySelectorAll('.ad-fd').forEach(b=>b.addEventListener('click', async ()=>{
       if(!confirm('이 위험요인을 삭제할까요?')) return;
@@ -8246,254 +8286,362 @@ function openIncidentReportModal(incident){
   });
 }
 
+/* ============================================================
+   정식 사고보고서(PPT) 생성
+   - 회사 양식(배경·로고·상하단 선·하단 문구·4장 구성)은 내장 템플릿(RPT_TAGGED_TEMPLATE_B64)에서 그대로 쓰고,
+     각 장의 내용 도형·표는 다운로드할 때마다 체크값·입력값으로 새로 그린다(템플릿에 박힌 색·위치를 쓰지 않음).
+   - 단위: pt (슬라이드 720×540). 입력값이 없으면 빈칸으로 둔다.
+============================================================= */
+const RPT_FONT = '맑은 고딕';
+const RPT_RED = 'E5484D', RPT_INK = '222222';
+const RPT_CAT_STYLE = {  // 분류명 글자색 / 미흡 사항 제목 상자색 (회사 양식 원본 색)
+  인적: { label:'7030A0', box:'7030A0' }, 물적: { label:'31859C', box:'31859C' },
+  시스템: { label:'953735', box:'953735' }, 환경: { label:'1F3864', box:'17375E' },
+};
+function rptEmu(pt){ return Math.round(pt*12700); }
+function rptEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function rptRPr(tag, sz, b, color){
+  return `<a:${tag} lang="ko-KR" altLang="en-US" sz="${Math.round(sz*100)}" b="${b?1:0}" i="0" spc="0" dirty="0"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:latin typeface="${RPT_FONT}"/><a:ea typeface="${RPT_FONT}"/><a:cs typeface="${RPT_FONT}"/></a:${tag}>`;
+}
+// 문단 1개. o: {sz,b,color,algn,bullet,lnSpc(1.15),spcBef(pt)}  — 글머리는 PPT 글머리 기능(buChar), 내어쓰기 11.5pt
+function rptPara(text, o){
+  o = o||{}; const sz = o.sz||11, color = o.color||RPT_INK, algn = o.algn||'l';
+  const ln = Math.round((o.lnSpc||1)*100000), bef = Math.round((o.spcBef||0)*100);
+  const bu = o.bullet
+    ? `<a:buClr><a:srgbClr val="${color}"/></a:buClr><a:buFont typeface="${RPT_FONT}"/><a:buChar char="▪"/>`
+    : '<a:buNone/>';
+  const marL = o.bullet ? 146050 : 0, ind = o.bullet ? -146050 : 0;
+  const pPr = `<a:pPr marL="${marL}" indent="${ind}" algn="${algn}" eaLnBrk="0" latinLnBrk="0" hangingPunct="1"><a:lnSpc><a:spcPct val="${ln}"/></a:lnSpc><a:spcBef><a:spcPts val="${bef}"/></a:spcBef><a:spcAft><a:spcPts val="0"/></a:spcAft>${bu}</a:pPr>`;
+  const run = (text===''||text==null) ? '' : `<a:r>${rptRPr('rPr',sz,o.b,color)}<a:t>${rptEsc(text)}</a:t></a:r>`;
+  return `<a:p>${pPr}${run}${rptRPr('endParaRPr',sz,o.b,color)}</a:p>`;
+}
+function rptLines(text){ return String(text||'').split('\n').map(s=>s.trim()).filter(s=>s!==''); }
+// 줄 목록 → 문단들 (항목마다 문단, 항목 사이는 문단 간격으로 조절)
+function rptParas(lines, o){
+  if(!lines.length) return rptPara('', Object.assign({}, o, {bullet:false}));
+  return lines.map((ln,k)=> rptPara(ln, Object.assign({}, o, { spcBef: k===0 ? 0 : (o.gap||0) }))).join('');
+}
+/* ---- 글자 수 기반 높이 추정(맑은 고딕, 단어 단위 줄바꿈) ---- */
+function rptCharW(ch, sz, bold){
+  const c = ch.charCodeAt(0); const k = bold ? 1.04 : 1;
+  if((c>=0xAC00&&c<=0xD7A3)||(c>=0x3130&&c<=0x318F)||(c>=0x4E00&&c<=0x9FFF)||c>=0xFF00||c===0x25AA) return sz*1.0*k;
+  if(ch===' ') return sz*0.32;
+  if(ch>='A'&&ch<='Z') return sz*0.66*k;
+  if((ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')) return sz*0.57*k;
+  if('.,:;|!\'`()[]/-·'.indexOf(ch)>=0) return sz*0.36*k;
+  return sz*0.8*k;
+}
+function rptWrapCount(text, width, sz, bold){
+  const words = String(text).split(/(\s+)/); let line = 0, n = 1;
+  for(const w of words){
+    if(w==='') continue;
+    let ww = 0; for(const ch of w) ww += rptCharW(ch, sz, bold);
+    if(/^\s+$/.test(w)){ line += ww; continue; }
+    if(line + ww <= width){ line += ww; continue; }
+    if(ww > width){ // 한 단어가 한 줄보다 길면 어쩔 수 없이 글자 단위로 이어짐
+      if(line>0){ n++; line = 0; }
+      for(const ch of w){ const cw = rptCharW(ch, sz, bold); if(line + cw > width){ n++; line = 0; } line += cw; }
+    }else{ n++; line = ww; }
+  }
+  return n;
+}
+function rptTextHeight(lines, width, o){
+  const lh = o.sz*1.33*o.lnSpc; let h = 0;
+  lines.forEach((ln,k)=>{ h += rptWrapCount(ln, width - (o.bullet?11.5:0), o.sz, o.b) * lh; if(k>0) h += o.gap; });
+  return h;
+}
+// 칸을 넘으면 항목 간격 → 줄간격(최소 100%) → 글자 크기(최소 9pt) 순서로 줄인다. 그래도 넘치면 over=true(내용은 자르지 않음)
+function rptFit(lines, width, height, o){
+  const cur = { sz:o.sz||11, lnSpc:o.lnSpc||1.15, gap:o.gap||0, bullet:!!o.bullet, b:!!o.b };
+  const minGap = o.minGap!=null ? o.minGap : 2, minSz = o.minSz||9;
+  const fits = ()=> rptTextHeight(lines, width*0.97, cur) <= height;
+  if(!lines.length || fits()) return Object.assign(cur, {over:false});
+  while(cur.gap > minGap && !fits()) cur.gap = Math.max(minGap, cur.gap-1);
+  while(cur.lnSpc > 1.0 && !fits()) cur.lnSpc = Math.max(1.0, +(cur.lnSpc-0.05).toFixed(2));
+  while(cur.sz > minSz && !fits()) cur.sz = Math.max(minSz, +(cur.sz-0.5).toFixed(1));
+  return Object.assign(cur, { over: !fits() });
+}
+/* ---- 도형 ---- */
+function rptXfrm(x,y,w,h){ return `<a:xfrm><a:off x="${rptEmu(x)}" y="${rptEmu(y)}"/><a:ext cx="${rptEmu(w)}" cy="${rptEmu(h)}"/></a:xfrm>`; }
+// 사각형/텍스트 상자. o: {fill,line,lw,lineColor,anchor,ins:[l,t,r,b],body(paras xml)}
+function rptSp(id, name, x,y,w,h, o){
+  o = o||{}; const ins = o.ins||[0,0,0,0];
+  const fill = o.fill ? `<a:solidFill><a:srgbClr val="${o.fill}"/></a:solidFill>` : '<a:noFill/>';
+  const ln = o.line ? `<a:ln w="${o.lw||6350}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${o.line}"/></a:solidFill><a:prstDash val="solid"/></a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  const body = o.body || '<a:p><a:endParaRPr lang="ko-KR" altLang="en-US"/></a:p>';
+  return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${rptEsc(name)}"/><p:cNvSpPr${o.txBox?' txBox="1"':''}/><p:nvPr/></p:nvSpPr><p:spPr>${rptXfrm(x,y,w,h)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${fill}${ln}</p:spPr><p:txBody><a:bodyPr wrap="square" lIns="${rptEmu(ins[0])}" tIns="${rptEmu(ins[1])}" rIns="${rptEmu(ins[2])}" bIns="${rptEmu(ins[3])}" rtlCol="0" anchor="${o.anchor||'ctr'}"><a:noAutofit/></a:bodyPr><a:lstStyle/>${body}</p:txBody></p:sp>`;
+}
+function rptLine(id, name, x1,y1,x2,y2, color, wEmu){
+  return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${rptEsc(name)}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${rptXfrm(x1,y1,x2-x1,y2-y1)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${wEmu}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:prstDash val="solid"/></a:ln></p:spPr></p:cxnSp>`;
+}
+// 장 제목 "▣ 안전사고 보고서" — 2~4장 같은 위치
+function rptTitle(id){
+  return rptSp(id, '장 제목', 18,16,577,36, { txBox:true, anchor:'ctr', ins:[7,0,0,0], body: rptPara('▣ 안전사고 보고서', {sz:24, b:true, color:'000000'}) });
+}
+// 소제목: 왼쪽 파란 막대(5×18) + 16pt 굵게 파랑, 모두 y62
+function rptSubtitle(id, x, w, text, sz){
+  return rptSp(id, '소제목 표시', x, 65, 5, 18, { fill:'1F497D' })
+       + rptSp(id+1, '소제목', x+12, 62, w, 24, { txBox:true, anchor:'ctr', body: rptPara(text, {sz:sz||16, b:true, color:'1F497D'}) });
+}
+/* ---- 표 ---- */
+function rptBd(tag, w, color){
+  if(!w) return `<a:${tag} w="0"><a:noFill/></a:${tag}>`;
+  return `<a:${tag} w="${w}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="${color}"/></a:solidFill><a:prstDash val="solid"/></a:${tag}>`;
+}
+// 셀. o: {span,rowSpan,fill,bd:[L,R,T,B](EMU),bdColor,mar:[l,r,t,b](EMU),anchor,body}
+function rptTc(o){
+  const at = (o.span?` gridSpan="${o.span}"`:'') + (o.rowSpan?` rowSpan="${o.rowSpan}"`:'');
+  const m = o.mar||[38100,38100,25400,25400], bd = o.bd||[6350,6350,6350,6350], bc = o.bdColor||'7F7F7F';
+  const fill = o.fill ? `<a:solidFill><a:srgbClr val="${o.fill}"/></a:solidFill>` : '<a:noFill/>';
+  return `<a:tc${at}><a:txBody><a:bodyPr/><a:lstStyle/>${o.body}</a:txBody><a:tcPr marL="${m[0]}" marR="${m[1]}" marT="${m[2]}" marB="${m[3]}" anchor="${o.anchor||'ctr'}">${rptBd('lnL',bd[0],bc)}${rptBd('lnR',bd[1],bc)}${rptBd('lnT',bd[2],bc)}${rptBd('lnB',bd[3],bc)}${fill}</a:tcPr></a:tc>`;
+}
+const RPT_TC_H = '<a:tc hMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR" altLang="en-US"/></a:p></a:txBody><a:tcPr/></a:tc>';
+const RPT_TC_V = '<a:tc vMerge="1"><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ko-KR" altLang="en-US"/></a:p></a:txBody><a:tcPr/></a:tc>';
+function rptTbl(id, name, x,y, cols, rows){ // rows: [{h(pt), cells:[xml]}]
+  const w = cols.reduce((a,b)=>a+b,0), h = rows.reduce((a,r)=>a+r.h,0);
+  return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${rptEsc(name)}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="${rptEmu(x)}" y="${rptEmu(y)}"/><a:ext cx="${rptEmu(w)}" cy="${rptEmu(h)}"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr/><a:tblGrid>${cols.map(c=>`<a:gridCol w="${rptEmu(c)}"/>`).join('')}</a:tblGrid>${rows.map(r=>`<a:tr h="${rptEmu(r.h)}">${r.cells.join('')}</a:tr>`).join('')}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+}
+/* ---- 사진 ---- */
+async function rptLoadPhoto(src){
+  if(!src) return null;
+  const blob = src.startsWith('data:') ? await (await fetch(src)).blob() : await (await fetch(src)).blob();
+  const bmp = await createImageBitmap(blob);
+  const maxW = 1600, sc = Math.min(1, maxW/bmp.width);
+  const cw = Math.max(1, Math.round(bmp.width*sc)), ch = Math.max(1, Math.round(bmp.height*sc));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0,0,cw,ch); cx.drawImage(bmp, 0, 0, cw, ch);
+  const out = await new Promise(res=> cv.toBlob(res, 'image/jpeg', 0.88));
+  return { bytes: new Uint8Array(await out.arrayBuffer()), w:cw, h:ch };
+}
+// 영역(w×h)을 가득 채우되 비율은 유지하고 넘치는 부분만 잘라냄(srcRect)
+function rptPic(id, name, rid, x,y,w,h, iw, ih){
+  const slot = w/h, img = iw/ih; let l=0,r=0,t=0,b=0;
+  if(img > slot){ const f = slot/img; l = r = Math.round((1-f)/2*100000); }
+  else if(img < slot){ const f = img/slot; t = b = Math.round((1-f)/2*100000); }
+  return `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${rptEsc(name)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:srcRect l="${l}" t="${t}" r="${r}" b="${b}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${rptXfrm(x,y,w,h)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+}
+
+/* ---- 슬라이드 조립: 템플릿 슬라이드에서 지킬 도형(배경·아이콘)만 남기고 나머지는 새로 그린 도형으로 교체 ---- */
+const RPT_NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+function rptRebuildSlide(xml, keepIds, shapesXml, xfrmById){
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  const P = 'http://schemas.openxmlformats.org/presentationml/2006/main', A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+  const tree = doc.getElementsByTagNameNS(P,'spTree')[0];
+  Array.from(tree.childNodes).forEach(n=>{
+    if(n.nodeType!==1) return;
+    const nm = n.localName; if(nm==='nvGrpSpPr' || nm==='grpSpPr') return;
+    const c = n.getElementsByTagNameNS(P,'cNvPr')[0]; const id = c ? c.getAttribute('id') : '';
+    if(keepIds.indexOf(id) < 0){ tree.removeChild(n); return; }
+    if(xfrmById && xfrmById[id]){ // 아이콘 위치·크기만 새로 지정
+      const xf = (nm==='grpSp' ? n.getElementsByTagNameNS(P,'grpSpPr')[0] : n.getElementsByTagNameNS(P,'spPr')[0]).getElementsByTagNameNS(A,'xfrm')[0];
+      const [x,y,w,h] = xfrmById[id];
+      const off = xf.getElementsByTagNameNS(A,'off')[0], ext = xf.getElementsByTagNameNS(A,'ext')[0];
+      off.setAttribute('x', rptEmu(x)); off.setAttribute('y', rptEmu(y)); ext.setAttribute('cx', rptEmu(w)); ext.setAttribute('cy', rptEmu(h));
+    }
+  });
+  const frag = new DOMParser().parseFromString(`<root ${RPT_NS}>${shapesXml}</root>`, 'application/xml');
+  if(frag.getElementsByTagName('parsererror').length) throw new Error('슬라이드 XML 생성 오류');
+  Array.from(frag.documentElement.childNodes).forEach(n=> tree.appendChild(doc.importNode(n, true)));
+  const body = new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, '');
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + body;
+}
+
+/* ---- 1장 표지 ---- */
+function rptSlide1(xml, i, authorLine, dateLine, warns){
+  const title = String(i.reportTitle||'').trim();
+  // 제목 상자: 오른쪽 끝(x701)에 맞춰 오른쪽 정렬
+  const subLines = rptWrapCount(title, 401*0.97, 16, true);
+  if(title && subLines > 2) warns.push('표지 부제(보고서 제목)가 3줄을 넘습니다');
+  const body = rptPara('안전사고 보고서', {sz:32, b:true, color:'000000', algn:'r'})
+             + (title ? rptPara(title, {sz:16, b:true, color:'333333', algn:'r', spcBef:12}) : '');
+  const head = rptSp(101, '보고서 제목', 300,172,401,100, { txBox:true, anchor:'t', body });
+  const author = rptSp(102, '작성자', 300,276,401,20, { txBox:true, anchor:'ctr', body: rptPara(authorLine, {sz:14, b:true, color:'333333', algn:'r'}) });
+  const date = rptSp(103, '작성일', 300,300,401,20, { txBox:true, anchor:'ctr', body: rptPara(dateLine, {sz:14, b:false, color:'333333', algn:'r'}) });
+  // 결재란: 그림 대신 표 (x53 y24, 칸 68×4, 행 24/65)
+  const mar = [101600,101600,50800,50800], bd = [9525,9525,9525,9525];
+  const head4 = ['작성','부서장','공장장','대표이사'].map(t=> rptTc({ bd, bdColor:'000000', mar, body: rptPara(t,{sz:11,b:false,color:'000000',algn:'ctr'}) }));
+  const blank4 = [0,1,2,3].map(()=> rptTc({ bd, bdColor:'000000', mar, body: rptPara('',{sz:11,color:'000000',algn:'ctr'}) }));
+  const tbl = rptTbl(104, '결재란', 53,24, [68,68,68,68], [{h:24,cells:head4},{h:65,cells:blank4}]);
+  return rptRebuildSlide(xml, ['3'], tbl + head + author + date);
+}
+
+/* ---- 2장 사고발생 세부내용 ---- */
+function rptSlide2(xml, i, d, photos, warns){
+  const mar0 = [38100,38100,25400,25400], marT = [101600,101600,50800,50800];
+  const BD = 6350, BDO = 12700;
+  const colsW = [62,38,62,38,82,38,84];
+  const rowH = [62,24,24,172,72,44];
+  const labelFill = 'DEEBF7', subFill = 'E2E2E2';
+  const lab = (t, o)=> rptTc(Object.assign({ fill:labelFill, mar:mar0, body: rptPara(t,{sz:12,b:true,color:'000000',algn:'ctr'}) }, o));
+  const sub = (t, o)=> rptTc(Object.assign({ fill:subFill, mar:mar0, body: rptPara(t,{sz:11,b:true,color:'000000',algn:'ctr'}) }, o));
+  const val = (t, o)=> rptTc(Object.assign({ mar:mar0, body: rptPara(t,{sz:11,b:false,color:RPT_INK,algn:'ctr'}) }, o));
+  // 내용 칸(왼쪽 정렬, 글머리)
+  const content = (key, lines, hPt, bd, bullet)=>{
+    const f = rptFit(lines, 84+38+82+38+62+38 - (101600*2/12700), hPt - (50800*2/12700), { sz:11, lnSpc:1.15, gap:6, bullet });
+    if(f.over) warns.push(`2장 "${key}" 칸의 내용이 깁니다`);
+    return rptTc({ span:6, mar:marT, bd, body: rptParas(lines, { sz:f.sz, lnSpc:f.lnSpc, gap:f.gap, bullet, color:RPT_INK }) });
+  };
+  const typeTxt = i.accidentType ? (i.accidentType==='기타(직접입력)' ? (i.accidentTypeOther||'') : t('accidenttype_'+i.accidentType)) : '';
+  const overview = [ `일시 : ${d.dtStr||''}`, `장소 : ${i.location||''}`, `형태 : ${typeTxt}` ];
+  const rows = [
+    { h:rowH[0], cells:[ lab('사고개요',{bd:[BDO,BD,BDO,BD]}), content('사고개요', overview, rowH[0], [BD,BDO,BDO,BD], true), RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H ] },
+    { h:rowH[1], cells:[ lab('재해자',{rowSpan:2, bd:[BDO,BD,BD,BD]}),
+        sub('성명',{bd:[BD,BD,BD,BD]}), val(i.injuredPerson||'',{bd:[BD,BD,BD,BD]}), sub('연령',{bd:[BD,BD,BD,BD]}), val(d.age,{bd:[BD,BD,BD,BD]}), sub('근속',{bd:[BD,BD,BD,BD]}), val(d.tenure,{bd:[BD,BDO,BD,BD]}) ] },
+    { h:rowH[2], cells:[ RPT_TC_V,
+        sub('성별',{bd:[BD,BD,BD,BD]}), val(i.reportGender||'',{bd:[BD,BD,BD,BD]}), sub('부서',{bd:[BD,BD,BD,BD]}), val(d.dept,{bd:[BD,BD,BD,BD]}), sub('공정',{bd:[BD,BD,BD,BD]}), val(i.process||'',{bd:[BD,BDO,BD,BD]}) ] },
+    { h:rowH[3], cells:[ lab('사고내용',{bd:[BDO,BD,BD,BD]}), content('사고내용', rptLines(i.reportNarrative), rowH[3], [BD,BDO,BD,BD], true), RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H ] },
+    { h:rowH[4], cells:[ lab('원 인',{bd:[BDO,BD,BD,BDO]}), content('원 인', rptLines(i.reportCauses), rowH[4], [BD,BDO,BD,BDO], true), RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H ] },
+    { h:rowH[5], cells:[ lab('비 고',{bd:[BDO,BD,BDO,BDO]}), content('비 고', rptLines(i.reportRemarks), rowH[5], [BD,BDO,BDO,BDO], true), RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H,RPT_TC_H ] },
+  ];
+  const tbl = rptTbl(110, '사고 개요 표', 20,92, colsW, rows);
+  // 오른쪽 사진 영역(x434, 너비 266, y92~490)
+  let pics = '';
+  const n = photos.length;
+  if(n){
+    const AREA_H = 398, GAP = 4;
+    let hs;
+    if(n===1){ const p = photos[0]; hs = [ Math.max(197, Math.min(AREA_H, Math.round(266 * p.h / p.w))) ]; }  // 1장: 비율대로, 최소 197·최대 398
+    else if(n===2) hs = [197,197];
+    else { const h = (AREA_H - GAP*(n-1))/n; hs = photos.map(()=>h); }
+    let y = 92;
+    photos.forEach((p,k)=>{ pics += rptPic(120+k, '사진 '+(k+1), p.rid, 434, y, 266, hs[k], p.w, p.h); y += hs[k] + GAP; });
+  }
+  const subs = rptSubtitleFit(130, 20, 392, String(i.reportTitle||''), warns, '2장 소제목(보고서 제목)') + rptSubtitle(134, 434, 254, '사고발생 장소 및 세부내용');
+  return rptRebuildSlide(xml, [], rptTitle(100) + subs + tbl + pics);
+}
+// 2장 소제목은 한 줄로 유지: 길면 글자 크기를 12pt까지 줄이고, 그래도 넘치면 안내
+function rptSubtitleFit(id, x, w, text, warns, label){
+  let sz = 16; while(sz > 12 && rptWrapCount(text, (w-0)*0.97, sz, true) > 1) sz -= 1;
+  if(rptWrapCount(text, w*0.97, sz, true) > 1) warns.push(label+'이 한 줄을 넘습니다');
+  return rptSubtitle(id, x, w, text, sz);
+}
+
+/* ---- 3장 안전관리항목 Check ---- */
+function rptSlide3(xml, i, warns){
+  const checklist = i.reportChecklist || {}, deficiency = i.reportDeficiency || {};
+  const cats = ['인적','물적','시스템','환경'], colX = [30,198,366,534];
+  const iconIds = ['24','27','19','28'], iconX = [166,333,501,669];
+  const ICON_BOX = { '24':[166,100,17,20], '27':[333,100,20,20], '19':[501,103,20,14], '28':[669,100,20,20] };
+  let s = rptTitle(100) + rptSubtitle(101, 20, 288, '안전관리항목 Check 결과')
+        + rptSp(103, '범례', 440,66,260,18, { txBox:true, anchor:'ctr', body: rptPara('[ O 양호  /  △ 미흡  /  X 불량  /  - 해당 없음 ]', {sz:10, b:false, color:RPT_INK, algn:'r'}) })
+        + rptSp(104, '바깥 테두리', 20,92,680,398, { line:'3F3F3F', lw:6350 });
+  let id = 200;
+  cats.forEach((cat, ci)=>{
+    const x = colX[ci], st = RPT_CAT_STYLE[cat];
+    s += rptSp(id++, cat+' 분류명', x,99,110,22, { txBox:true, anchor:'ctr', body: rptPara(RPT_CATLABEL[cat], {sz:14, b:true, color:st.label}) });
+    s += rptLine(id++, cat+' 구분선', x,124,x+156,124, '7F7F7F', 25400);
+    s += rptLine(id++, cat+' 세로선', x+6,124,x+6,262, 'A6A6A6', 6350);
+    RPT_CHECKLIST[cat].forEach((label, k)=>{
+      const raw = checklist[cat+'_'+k]; const val = raw || '-';
+      const bad = (val==='X' || val==='△');
+      const col = bad ? RPT_RED : RPT_INK;          // 글자와 기호 색은 체크값으로 매번 새로 지정
+      const y = 132 + 24*k;
+      s += rptLine(id++, cat+' 연결선 '+(k+1), x+6,y+10,x+18,y+10, 'A6A6A6', 6350);
+      s += rptSp(id++, cat+' 항목 '+(k+1), x+18,y,138,20, { fill:'FFFFFF', line:'3F3F3F', lw:9525, anchor:'ctr', ins:[6,0,24,0], body: rptPara(label, {sz:10, b:true, color:col}) });
+      s += rptSp(id++, cat+' 체크 '+(k+1), x+137,y+3,14,14, { line:'7F7F7F', lw:6350, anchor:'ctr', body: rptPara(val, {sz:10, b:true, color:col, algn:'ctr'}) });   // 항목당 체크상자 1개, 테두리는 항상 회색
+    });
+    // 미흡 사항
+    s += rptSp(id++, cat+' 미흡 사항 제목', x,290,156,24, { fill:st.box, anchor:'ctr', body: rptPara('미흡 사항', {sz:13, b:true, color:'FFFFFF', algn:'ctr'}) });
+    const lines = rptLines(deficiency[cat]);
+    const f = rptFit(lines, 156-16, 166-10-8, { sz:11, lnSpc:1.15, gap:8, bullet:true });
+    if(f.over) warns.push(`3장 "${cat}" 미흡 사항 칸의 내용이 깁니다`);
+    s += rptSp(id++, cat+' 미흡 사항 내용', x,314,156,166, { line:'BFBFBF', lw:6350, anchor:'t', ins:[8,10,8,8], body: rptParas(lines, { sz:f.sz, lnSpc:f.lnSpc, gap:f.gap, bullet:true, color:RPT_INK }) });
+  });
+  const xfr = {}; iconIds.forEach(k=> xfr[k] = ICON_BOX[k]);
+  return rptRebuildSlide(xml, iconIds, s, xfr);
+}
+
+/* ---- 4장 사고 원인 및 재발방지 대책 ---- */
+function rptSlide4(xml, i, warns){
+  const cm = i.reportCauseMeasure || [];
+  const find = (...names)=> cm.find(r=> names.indexOf(r.cat) >= 0) || {};
+  const groups = [
+    { name:'인적 요인', H:80,  row:find('인적요인','인적') },
+    { name:'물적 요인', H:110, row:find('물적요인','물적') },
+    { name:'시스템 및\n환경 요인', H:180, row:find('시스템 및 환경','시스템환경','시스템 및 환경 요인') },
+  ];
+  const cols = [70,345,265], W = [345-16, 265-16];
+  const BDT = 19050, BD = 9525, BC = '000000';
+  const hdrMar = [38100,38100,25400,25400];
+  const hdr = ['구 분','원 인','대 책'].map((t,k)=> rptTc({ fill:'E2E2E2', mar:hdrMar, bdColor:BC, bd:[k===0?12700:BD, k===2?12700:BD, BDT, BD], body: rptPara(t,{sz:13,b:true,color:'000000',algn:'ctr'}) }));
+  const rows = [{ h:28, cells:hdr }];
+  groups.forEach((g, gi)=>{
+    const causes = rptLines(g.row.cause), meas = rptLines(g.row.measure);
+    const n = Math.max(1, causes.length, meas.length);
+    const topBd = gi===2 ? BDT : BD, botBd = gi>=1 ? BDT : BD;
+    // 원인·대책은 같은 순서로 짝이 맞게: 항목마다 한 행으로 만들어 줄바꿈이 있어도 같은 높이에서 시작하게 한다
+    const innerH = g.H - 2;                           // 표 안쪽 높이 여유
+    const heightsFor = (o)=> Array.from({length:n}, (_,k)=> Math.max(
+      rptTextHeight(causes[k]!=null?[causes[k]]:[], W[0]*0.97, Object.assign({}, o, {gap:0})),
+      rptTextHeight(meas[k]!=null?[meas[k]]:[], W[1]*0.97, Object.assign({}, o, {gap:0})),
+      o.sz*1.33*o.lnSpc));
+    let o = { sz:11, lnSpc:1.15, gap:14, bullet:true, b:false };
+    const total = ()=> heightsFor(o).reduce((a,b)=>a+b,0) + o.gap*n;
+    while(o.gap > 2 && total() > innerH) o.gap = Math.max(2, o.gap-1);
+    while(o.lnSpc > 1.0 && total() > innerH) o.lnSpc = Math.max(1.0, +(o.lnSpc-0.05).toFixed(2));
+    while(o.sz > 9 && total() > innerH) o.sz = Math.max(9, +(o.sz-0.5).toFixed(1));
+    if(total() > innerH) warns.push(`4장 "${g.name.replace('\n',' ')}" 칸의 내용이 깁니다`);
+    const hs = heightsFor(o); const left = Math.max(0, g.H - (hs.reduce((a,b)=>a+b,0) + o.gap*n));
+    for(let k=0;k<n;k++){
+      const padTop = o.gap/2 + (k===0 ? left/2 : 0), padBot = o.gap/2 + (k===n-1 ? left/2 : 0);
+      const rh = padTop + hs[k] + padBot;
+      const mT = Math.round(padTop*12700), mB = Math.round(padBot*12700);
+      const first = k===0, last = k===n-1;
+      const bdC = [BD, BD, first?topBd:0, last?botBd:0];
+      const item = (arr)=> rptTc({ mar:[101600,101600,mT,mB], anchor:'t', bdColor:BC, bd:bdC, body: arr[k]!=null ? rptPara(arr[k], { sz:o.sz, lnSpc:o.lnSpc, bullet:true, color:RPT_INK }) : rptPara('', { sz:o.sz, color:RPT_INK }) });
+      const labelCell = first
+        ? rptTc({ rowSpan:n>1?n:undefined, mar:hdrMar, bdColor:BC, bd:[12700, BD, topBd, botBd], body: g.name.split('\n').map(t=>rptPara(t,{sz:12,b:true,color:'000000',algn:'ctr'})).join('') })
+        : RPT_TC_V;
+      const c2 = item(causes), c3 = rptTc({ mar:[101600,101600,mT,mB], anchor:'t', bdColor:BC, bd:[BD,12700,first?topBd:0,last?botBd:0], body: meas[k]!=null ? rptPara(meas[k], { sz:o.sz, lnSpc:o.lnSpc, bullet:true, color:RPT_INK }) : rptPara('', { sz:o.sz, color:RPT_INK }) });
+      rows.push({ h:rh, cells:[labelCell, c2, c3] });
+    }
+  });
+  const tbl = rptTbl(110, '원인 및 대책 표', 20,92, cols, rows);
+  return rptRebuildSlide(xml, [], rptTitle(100) + rptSubtitle(101, 20, 388, '사고 원인 및 재발방지 대책') + tbl);
+}
+
+/* ---- 다운로드 ---- */
 async function generateIncidentReportPptx(i){
   if(typeof PizZip==='undefined'){
     toast('문서 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.');
     return;
   }
   try{
-    const NAVY_CATCOLOR = RPT_CATCOLOR;
-    const CHECKLIST_ID_MAP = {
-      인적: { checkbox:[110,107,94,109,85,92], label:[13,14,15,16,17,59] },
-      물적: { checkbox:[87,93,103,65,66,106], label:[60,61,62,63,64,105] },
-      시스템: { checkbox:[74,88,104,89,90,108], label:[67,68,69,70,71,72] },
-      환경: { checkbox:[111,81,82,91,84,112], label:[75,76,77,78,79,80] },
-    };
-    const DEF_ID_MAP = { 인적:95, 물적:113, 시스템:99, 환경:98 };
-
-    function escXml(s){
-      return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
-    }
-    function extractRPr(between){
-      const openMatch = /<a:rPr\b[^>]*>/.exec(between);
-      if(!openMatch) return '';
-      const openTag = openMatch[0];
-      if(openTag.slice(-2)==='/>') return openTag;
-      const closeIdx = between.indexOf('</a:rPr>', openMatch.index);
-      if(closeIdx===-1) return openTag;
-      return between.slice(openMatch.index, closeIdx + '</a:rPr>'.length);
-    }
-    function injectMarker(xml, marker, text, bullet){
-      const markerIdx = xml.indexOf(marker);
-      if(markerIdx===-1) return xml;
-      const tOpenIdx = xml.lastIndexOf('<a:t>', markerIdx);
-      const tCloseIdx = xml.indexOf('</a:t>', markerIdx);
-      if(tOpenIdx===-1 || tCloseIdx===-1) return xml;
-      const tContent = xml.slice(tOpenIdx+5, tCloseIdx);
-      if(tContent === marker){
-        const rOpenIdx = xml.lastIndexOf('<a:r>', tOpenIdx);
-        const rCloseIdx = xml.indexOf('</a:r>', tCloseIdx) + '</a:r>'.length;
-        const rPr = extractRPr(xml.slice(rOpenIdx, tOpenIdx));
-        const lines = String(text||'').split('\n').filter(l=>l.trim()!=='');
-        const finalLines = lines.length ? lines : [''];
-        let out, resetAutofitFrom;
-        if(bullet){
-          // 글머리 기호(▪)는 항목마다 별도 문단으로 만들고, 매달림 들여쓰기(marL/indent)를 줘서
-          // 한 항목의 글이 길어 줄바꿈돼도 다음 줄이 ▪ 자리가 아니라 글자 시작 위치에 맞춰지게 함
-          const pPr = '<a:pPr marL="182880" indent="-182880"><a:spcBef><a:spcPts val="300"/></a:spcBef><a:buNone/></a:pPr>';
-          const paras = finalLines.map(line=>
-            `<a:p>${pPr}<a:r>${rPr}<a:t>${escXml('▪ '+line)}</a:t></a:r></a:p>`
-          ).join('');
-          const pOpenIdx = xml.lastIndexOf('<a:p>', rOpenIdx);
-          const pCloseIdx = xml.indexOf('</a:p>', rCloseIdx) + '</a:p>'.length;
-          out = xml.slice(0, pOpenIdx) + paras + xml.slice(pCloseIdx);
-          resetAutofitFrom = pOpenIdx;
-        } else {
-          // 불릿이 아닌 일반 여러 줄: 한 문단 안에서 줄바꿈(<a:br/>)로 처리
-          // 줄바꿈에도 본문과 똑같은 서식(rPr)을 넣어줘야 줄 간격이 앞줄과 어긋나지 않음
-          const runs = finalLines.map((line,idx)=>{
-            const br = idx>0 ? `<a:br>${rPr}</a:br>` : '';
-            return br + `<a:r>${rPr}<a:t>${escXml(line)}</a:t></a:r>`;
-          }).join('');
-          out = xml.slice(0, rOpenIdx) + runs + xml.slice(rCloseIdx);
-          resetAutofitFrom = rOpenIdx;
-        }
-        if(finalLines.length > 1){
-          // 자리표시자 문구 기준으로 굳어있던 PowerPoint 자동맞춤 축소값을 지워서, 실제 글자 수에 맞게 다시 계산하게 함
-          const txBodyStart = out.lastIndexOf('<p:txBody>', resetAutofitFrom);
-          if(txBodyStart!==-1){
-            const bodyPrOpen = out.indexOf('<a:bodyPr', txBodyStart);
-            const bodyPrClose = out.indexOf('</a:bodyPr>', bodyPrOpen);
-            const bodyPrSelfClose = out.indexOf('/>', bodyPrOpen);
-            const bodyPrEnd = (bodyPrClose!==-1 && (bodyPrSelfClose===-1 || bodyPrClose < bodyPrSelfClose)) ? bodyPrClose+'</a:bodyPr>'.length : bodyPrSelfClose+2;
-            if(bodyPrOpen!==-1 && bodyPrOpen < resetAutofitFrom){
-              let bodyPrSeg = out.slice(bodyPrOpen, bodyPrEnd);
-              const cleaned = bodyPrSeg.replace(/<a:normAutofit[^/]*\/>/, '<a:normAutofit/>');
-              if(cleaned !== bodyPrSeg){
-                out = out.slice(0, bodyPrOpen) + cleaned + out.slice(bodyPrEnd);
-              }
-            }
-          }
-        }
-        return out;
-      }
-      const localIdx = tContent.indexOf(marker);
-      const before = tContent.slice(0, localIdx);
-      const after = tContent.slice(localIdx + marker.length);
-      const newTag = `<a:t>${before}${escXml(text||'')}${after}</a:t>`;
-      return xml.slice(0, tOpenIdx) + newTag + xml.slice(tCloseIdx + 6);
-    }
-    function injectChecklistValue(xml, shapeId, value, isBad){
-      const idPattern = 'id="'+shapeId+'"';
-      const idx = xml.indexOf(idPattern);
-      if(idx===-1) return xml;
-      const nextSpIdx = xml.indexOf('<p:sp>', idx);
-      const boundary = nextSpIdx!==-1 ? nextSpIdx : idx+3000;
-      const dashTag = '<a:t>-</a:t>';
-      const dashIdx = xml.indexOf(dashTag, idx);
-      if(dashIdx===-1 || dashIdx > boundary) return xml;
-      let result = xml.slice(0, dashIdx) + `<a:t>${escXml(value)}</a:t>` + xml.slice(dashIdx + dashTag.length);
-      if(isBad){
-        const rPrIdx = result.indexOf('<a:rPr', idx);
-        if(rPrIdx!==-1 && rPrIdx < dashIdx){
-          const closeSelf = result.indexOf('/>', rPrIdx);
-          const closeOpen = result.indexOf('>', rPrIdx);
-          if(closeSelf!==-1 && closeSelf < closeOpen){
-            result = result.slice(0, closeSelf) + '><a:solidFill><a:srgbClr val="E5484D"/></a:solidFill></a:rPr>' + result.slice(closeSelf+2);
-          } else if(closeOpen!==-1){
-            result = result.slice(0, closeOpen+1) + '<a:solidFill><a:srgbClr val="E5484D"/></a:solidFill>' + result.slice(closeOpen+1);
-          }
-        }
-        const spStartApprox = xml.lastIndexOf('<p:spPr', idx);
-        if(spStartApprox!==-1 && spStartApprox < boundary){
-          const lnIdx = result.indexOf('<a:srgbClr val="000000">', spStartApprox);
-          if(lnIdx!==-1 && lnIdx < dashIdx){
-            result = result.slice(0,lnIdx) + '<a:srgbClr val="E5484D">' + result.slice(lnIdx + '<a:srgbClr val="000000">'.length);
-          }
-        }
-      }
-      return result;
-    }
-    function injectLabelColor(xml, shapeId, isBad){
-      const idPattern = 'id="'+shapeId+'"';
-      const idx = xml.indexOf(idPattern);
-      if(idx===-1) return xml;
-      const nextSpIdx = xml.indexOf('<p:sp>', idx);
-      const boundary = nextSpIdx!==-1 ? nextSpIdx : idx+3000;
-      const rPrIdx = xml.indexOf('<a:rPr', idx);
-      if(rPrIdx===-1 || rPrIdx > boundary) return xml;
-      const color = isBad ? 'E5484D' : '14192B';
-      const closeSelf = xml.indexOf('/>', rPrIdx);
-      const closeOpen = xml.indexOf('>', rPrIdx);
-      // 기존에 색상 지정(solidFill)이 있으면 통째로 잘라내고 새로 지정 (원본에 이미 빨간색이 박혀있던 라벨 대응)
-      const rPrEndTag = (closeSelf!==-1 && closeSelf < closeOpen) ? closeSelf+2 : xml.indexOf('</a:rPr>', rPrIdx)+8;
-      if(closeSelf!==-1 && closeSelf < closeOpen){
-        return xml.slice(0, closeSelf) + `><a:solidFill><a:srgbClr val="${color}"/></a:solidFill></a:rPr>` + xml.slice(closeSelf+2);
-      } else if(closeOpen!==-1){
-        let segment = xml.slice(closeOpen+1, rPrEndTag);
-        segment = segment.replace(/<a:solidFill>[\s\S]*?<\/a:solidFill>/, '');
-        return xml.slice(0, closeOpen+1) + `<a:solidFill><a:srgbClr val="${color}"/></a:solidFill>` + segment + xml.slice(rPrEndTag);
-      }
-      return xml;
-    }
-
     const age = calcAgeAt(i.reportBirthDate, i.datetime);
     const tenure = calcTenureAt(i.reportHireDate, i.datetime);
-    const cm = i.reportCauseMeasure || [];
-    const checklist = i.reportChecklist || {};
-    const deficiency = i.reportDeficiency || {};
-    const dtStr = fmtDateTime(i.datetime);
-
+    const d = { dtStr: fmtDateTime(i.datetime), age: age!=null ? age+'세' : '', tenure: tenure||'', dept: processDept(i.process)||'' };
+    const authorLine = (State.dept||'안전환경부')+' 이건우 대리';
+    const dateLine = fmtDate(Date.now()).replace(/-/g,'.')+'.';
     const binary = atob(RPT_TAGGED_TEMPLATE_B64);
     const bytes = new Uint8Array(binary.length);
     for(let bi=0; bi<binary.length; bi++){ bytes[bi] = binary.charCodeAt(bi); }
-    const zip = new PizZip(bytes);
-
-    // 슬라이드1: 표지
-    let s1 = zip.file('ppt/slides/slide1.xml').asText();
-    s1 = injectMarker(s1, '{{TITLE_SUB}}', i.reportTitle||'');
-    s1 = injectMarker(s1, '{{AUTHOR_LINE}}', (State.dept||'안전환경부')+' 이건우 대리');
-    s1 = injectMarker(s1, '{{DATE_LINE}}', fmtDate(Date.now()).replace(/-/g,'. ')+'.');
-    zip.file('ppt/slides/slide1.xml', s1);
-
-    // 슬라이드2: 사고발생 세부내용
-    let s2 = zip.file('ppt/slides/slide2.xml').asText();
-    s2 = injectMarker(s2, '{{TITLE_SUB}}', i.reportTitle||'');
-    s2 = injectMarker(s2, '{{OVERVIEW}}', `▪ 일   시 : ${dtStr}\n▪ 장   소 : ${i.location||''}\n▪ 형   태 : ${(i.accidentType==='기타(직접입력)'?i.accidentTypeOther:t('accidenttype_'+i.accidentType))||''}`);
-    s2 = injectMarker(s2, '{{V_NAME}}', i.injuredPerson||'-');
-    s2 = injectMarker(s2, '{{V_AGE}}', age!=null?age+'세':'-');
-    s2 = injectMarker(s2, '{{V_TENURE}}', tenure||'-');
-    s2 = injectMarker(s2, '{{V_GENDER}}', i.reportGender||'-');
-    s2 = injectMarker(s2, '{{V_DEPT}}', processDept(i.process)||'-');
-    s2 = injectMarker(s2, '{{V_PROCESS}}', i.process||'-');
-    s2 = injectMarker(s2, '{{NARRATIVE}}', i.reportNarrative||'', true);
-    s2 = injectMarker(s2, '{{CAUSES}}', i.reportCauses||'', true);
-    s2 = injectMarker(s2, '{{REMARKS}}', i.reportRemarks||'', true);
-    zip.file('ppt/slides/slide2.xml', s2);
-    async function toBase64DataUrl(src){
-      if(!src) return null;
-      if(src.startsWith('data:')) return src;
-      const res = await fetch(src);
-      const blob = await res.blob();
-      return await new Promise((resolve,reject)=>{
-        const r = new FileReader();
-        r.onload = ()=> resolve(r.result);
-        r.onerror = reject;
-        r.readAsDataURL(blob);
-      });
+    const zip = new PizZip(bytes);     // 매번 템플릿을 새로 읽으므로 앞 보고서의 색·글자·사진이 남지 않는다
+    const warns = [];
+    // 사진 준비(JPEG로 다시 저장, 비율 정보 확보)
+    const photos = [];
+    for(const src of [i.photo1, i.photo2, i.photo3, i.photo4].filter(Boolean)){
+      try{ const p = await rptLoadPhoto(src); if(p) photos.push(p); }catch(e){ console.warn('사진 불러오기 실패', e); }
     }
-    const photo1Data = await toBase64DataUrl(i.photo1);
-    const photo2Data = await toBase64DataUrl(i.photo2);
-    if(photo1Data || photo2Data){
-      const existingMedia = Object.keys(zip.files).filter(f=>/^ppt\/media\/image(\d+)\.(png|jpe?g)$/.test(f));
-      let nextMediaIdx = existingMedia.length ? Math.max(...existingMedia.map(f=>parseInt(f.match(/image(\d+)\./)[1],10)))+1 : 1;
-      const relsPath = 'ppt/slides/_rels/slide2.xml.rels';
-      let relsXml = zip.file(relsPath).asText();
-      const existingIds = [...relsXml.matchAll(/Id="rId(\d+)"/g)].map(m=>parseInt(m[1],10));
-      let nextRid = existingIds.length ? Math.max(...existingIds)+1 : 1;
-      const RECT_X=6.19, RECT_Y1=1.18, RECT_Y2=4.03, RECT_W=3.68, RECT_H=2.75;
-      const EMU=914400;
-      const newRels = [];
-      let spTreeCloseIdx = s2.indexOf('</p:spTree>');
-      [ {photo:photo1Data, y:RECT_Y1}, {photo:photo2Data, y:RECT_Y2} ].forEach(({photo,y})=>{
-        if(!photo) return;
-        const b64data = (photo.split(',')[1]||'');
-        const bin2 = atob(b64data);
-        const bytes2 = new Uint8Array(bin2.length);
-        for(let bj=0;bj<bin2.length;bj++){ bytes2[bj]=bin2.charCodeAt(bj); }
-        const mediaName = `image${nextMediaIdx++}.png`;
-        zip.file(`ppt/media/${mediaName}`, bytes2);
-        const rId = 'rId'+(nextRid++);
-        newRels.push(`<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${mediaName}"/>`);
-        const cx = Math.round(RECT_W*EMU), cy = Math.round(RECT_H*EMU);
-        const xEmu = Math.round(RECT_X*EMU), yEmu = Math.round(y*EMU);
-        const picId = 900+nextMediaIdx;
-        const picXml = `<p:pic><p:nvPicPr><p:cNvPr id="${picId}" name="Photo${picId}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rId}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="${xEmu}" y="${yEmu}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
-        s2 = s2.slice(0, spTreeCloseIdx) + picXml + s2.slice(spTreeCloseIdx);
-        spTreeCloseIdx += picXml.length;
-      });
-      if(newRels.length){
-        relsXml = relsXml.slice(0, relsXml.indexOf('</Relationships>')) + newRels.join('') + '</Relationships>';
-        zip.file(relsPath, relsXml);
-        zip.file('ppt/slides/slide2.xml', s2);
-      }
+    const s1 = rptSlide1(zip.file('ppt/slides/slide1.xml').asText(), i, authorLine, dateLine, warns);
+    // 2장 사진 관계 등록(원본 관계 중 이미지 관계는 모두 제거하고 새로 추가)
+    const relsPath = 'ppt/slides/_rels/slide2.xml.rels';
+    let rels = zip.file(relsPath).asText().replace(/<Relationship [^>]*relationships\/image"[^>]*\/>/g, '');
+    photos.forEach((p,k)=>{
+      const name = `rptphoto${k+1}.jpeg`; p.rid = 'rIdRptPhoto'+(k+1);
+      zip.file('ppt/media/'+name, p.bytes);
+      rels = rels.replace('</Relationships>', `<Relationship Id="${p.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/${name}"/></Relationships>`);
+    });
+    zip.file(relsPath, rels);
+    const s2 = rptSlide2(zip.file('ppt/slides/slide2.xml').asText(), i, d, photos, warns);
+    const s3 = rptSlide3(zip.file('ppt/slides/slide3.xml').asText(), i, warns);
+    const s4 = rptSlide4(zip.file('ppt/slides/slide4.xml').asText(), i, warns);
+    if(warns.length){
+      const msg = '다음 칸은 내용이 길어서 글자 크기·간격을 최대한 줄여도 칸을 넘칠 수 있습니다.\n\n· ' + warns.join('\n· ') + '\n\n내용은 자르지 않고 그대로 넣습니다.\n그대로 다운로드할까요? (취소하면 내용을 줄인 뒤 다시 받을 수 있습니다)';
+      if(!confirm(msg)) return;
     }
-
-    // 슬라이드3: 체크리스트
-    let s3 = zip.file('ppt/slides/slide3.xml').asText();
-    Object.keys(RPT_CHECKLIST).forEach(cat=>{
-      const ids = CHECKLIST_ID_MAP[cat];
-      RPT_CHECKLIST[cat].forEach((item, idx)=>{
-        const val = checklist[cat+'_'+idx] || '-';
-        const isBad = val==='X' || val==='△'; // 미흡(△)도 불량(X)처럼 빨간색으로 표시
-        s3 = injectChecklistValue(s3, ids.checkbox[idx], val, isBad);
-        s3 = injectLabelColor(s3, ids.label[idx], isBad);
-      });
-      s3 = injectMarker(s3, '{{DEF_'+cat+'}}', deficiency[cat]||'', true);
-    });
-    zip.file('ppt/slides/slide3.xml', s3);
-
-    // 슬라이드4: 원인 및 재발방지 대책
-    let s4 = zip.file('ppt/slides/slide4.xml').asText();
-    const CM_KEY = { '인적요인':'인적', '물적요인':'물적', '시스템 및 환경':'시스템환경' };
-    cm.forEach(row=>{
-      const key = CM_KEY[row.cat] || row.cat;
-      s4 = injectMarker(s4, '{{CM_'+key+'_CAUSE}}', row.cause||'', true);
-      s4 = injectMarker(s4, '{{CM_'+key+'_MEASURE}}', row.measure||'', true);
-    });
-    zip.file('ppt/slides/slide4.xml', s4);
-
-    const out = zip.generate({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+    zip.file('ppt/slides/slide1.xml', s1); zip.file('ppt/slides/slide2.xml', s2);
+    zip.file('ppt/slides/slide3.xml', s3); zip.file('ppt/slides/slide4.xml', s4);
+    const out = zip.generate({ type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation', compression:'DEFLATE' });
     const url = URL.createObjectURL(out);
     const a = document.createElement('a');
     a.href = url;
