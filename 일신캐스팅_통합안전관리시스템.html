@@ -4985,10 +4985,10 @@ async function adhocEnsureFromIncident(incId){
     ensurePathsSubscribed([PATHS.riskAdhoc]);
     if((DataStore.get(PATHS.riskAdhoc)||{})[id]) return false;
     if(db){ const sn = await db.ref(PATHS.riskAdhoc+'/'+id).once('value'); if(sn.exists()) return false; }
-    // 정기 쪽 평가가 이미 끝난 건(점수·감소대책 입력됨)만 복사해서 시작한다. 사고접수 직후의 빈 뼈대 건은 복사하지 않는다.
-    // 나중에 정기 평가를 마친 뒤에는 수시 상세의 「정기에서 복사」로 가져올 수 있다.
+    // 이 사고에서 자동 등록된 정기 건을 수시 요인으로 이어 붙인다(빈 상태여도 생성). 이후 정기에서 평가·조치·완료를 저장하면
+    // 수시 요인이 따라 채워지고(adhocSyncAll), 수시에서 직접 고친 요인(manual)은 더 이상 덮어쓰지 않는다.
     const factors = {}; let ord = 0;
-    objToArr(DataStore.get(PATHS.risks)).filter(r=>r.linkedIncidentId===incId && adhocRiskReady(r)).forEach(r=>{
+    objToArr(DataStore.get(PATHS.risks)).filter(r=>r.linkedIncidentId===incId).forEach(r=>{
       const fid = 'f_'+Date.now().toString(36)+'_'+(++ord); factors[fid] = adhocFactorFromRisk(r, ord);
     });
     await DataStore.update(PATHS.riskAdhoc, id, { process:inc.process||'', reason:ADHOC_REASON_ACCIDENT, reasonOther:'', baseDate:adhocBaseDateOf(inc),
@@ -5039,6 +5039,42 @@ function openAdhocCopyFromRegular(docId){
   });
 }
 
+// ---- 정기 → 수시 자동 반영 ----
+// 정기 건과 이어진(srcRiskId) 수시 요인 중, 수시에서 직접 고치지 않은(manual 아님) 것만 정기 내용으로 갱신한다.
+const ADHOC_SYNC_KEYS = ['hazardCategory','hazardDetailType','hazard','currentMeasures','frequency','severity','measures','afterFrequency','afterSeverity','assignee','completedDate','status','legalBasis','photoAfter','photoBefore','riskType','reporter'];
+let _adhocSyncing = false;
+function adhocSyncPlan(){
+  const risks = DataStore.get(PATHS.risks)||{}, docs = DataStore.get(PATHS.riskAdhoc)||{}, out = [];
+  Object.keys(docs).forEach(did=>{
+    const fs = docs[did].factors||{}; const nf = Object.assign({}, fs); let changed = false;
+    Object.keys(fs).forEach(fid=>{
+      const f = fs[fid]; if(!f.srcRiskId || f.manual) return;
+      const r = risks[f.srcRiskId]; if(!r) return;
+      const src = adhocFactorFromRisk(Object.assign({id:f.srcRiskId}, r), f.ord||0);
+      if(ADHOC_SYNC_KEYS.some(k=> String(f[k]==null?'':f[k]) !== String(src[k]==null?'':src[k]))){
+        const nx = Object.assign({}, f); ADHOC_SYNC_KEYS.forEach(k=>{ nx[k] = src[k]; }); nf[fid] = nx; changed = true;
+      }
+    });
+    if(changed) out.push({ docId:did, factors:nf });
+  });
+  return out;
+}
+// 쓰기 권한이 있는 계정(마스터·안전환경부)만 반영한다. 다른 계정이 정기를 저장한 경우에는 이 계정이 수시 화면을 열 때 따라잡는다.
+async function adhocSyncAll(){
+  if(_adhocSyncing || !adhocCanWrite()) return; _adhocSyncing = true;
+  try{ for(const p of adhocSyncPlan()) await DataStore.update(PATHS.riskAdhoc, p.docId, { factors:p.factors, updatedAt:Date.now() }); }
+  catch(e){ console.warn('[수시 자동 반영 실패]', e); }
+  finally{ _adhocSyncing = false; }
+}
+(function(){ // 정기 위험성평가가 저장될 때마다 수시에 반영
+  const _upd = DataStore.update.bind(DataStore);
+  DataStore.update = async function(path, id, data){
+    const r = await _upd(path, id, data);
+    if(path===PATHS.risks){ ensurePathsSubscribed([PATHS.riskAdhoc]); setTimeout(()=>{ adhocSyncAll(); }, 700); }
+    return r;
+  };
+})();
+
 function adhocDocSummary(d){
   const fs = adhocFactors(d); const done = fs.filter(f=>f.status==='완료'||f.status==='일부개선완료'||f.completedDate).length;
   return { n:fs.length, done };
@@ -5046,7 +5082,8 @@ function adhocDocSummary(d){
 
 function renderAdhocView(el){
   const isManager = State.mode==='admin' || State.mode==='dept';
-  ensurePathsSubscribed([PATHS.riskAdhoc, PATHS.incidents]);
+  ensurePathsSubscribed([PATHS.riskAdhoc, PATHS.incidents, PATHS.risks]);
+  adhocSyncAll();
   const canW = adhocCanWrite();
   const q = (State.filters.adhocSearch||'').trim().toLowerCase();
   const docsAll = adhocDocs();
@@ -5110,6 +5147,7 @@ function renderAdhocList(){
 }
 
 function openAdhocDetail(id){
+  adhocSyncAll();
   const d0 = (DataStore.get(PATHS.riskAdhoc)||{})[id]; if(!d0) return;
   const d = Object.assign({id}, d0); const canW = adhocCanWrite();
   const fs = adhocFactors(d); const inc = d.incident || null;
@@ -5322,7 +5360,7 @@ function openAdhocFactorModal(docId, fid){
     if(pb.dataset.removed==='1') photoB = '';
     if(pb.dataset.uploadedUrl) photoB = pb.dataset.uploadedUrl;
     else if(pb.files && pb.files[0]){ try{ photoB = await uploadFileToStorage(await compressImageFile(pb.files[0]), 'risk-photos'); }catch(e){ toast('사진 업로드에 실패했습니다'); return; } }
-    cur[key] = Object.assign({}, prev, { riskType:g('af_rt'), reporter:g('af_rep'), photoBefore:photoB, ord: prev.ord || (Object.keys(cur).length+1), createdAt: prev.createdAt || Date.now(),
+    cur[key] = Object.assign({}, prev, { manual:true, riskType:g('af_rt'), reporter:g('af_rep'), photoBefore:photoB, ord: prev.ord || (Object.keys(cur).length+1), createdAt: prev.createdAt || Date.now(),
       hazardCategory:cat.value, hazardDetailType:det.value, hazard, currentMeasures:g('af_cur'), frequency:Number(fq), severity:Number(sv), measures:meas,
       assignee:g('af_who'), legalBasis:g('af_legal'), status, afterFrequency:afF, afterSeverity:afS, completedDate, photoAfter:photo });
     const doSave = async ()=>{
@@ -5389,6 +5427,8 @@ function adhocPhotoBytes(src){ // data URL이면 바로, 주소(URL)면 내려�
 
 async function generateAdhocExcel(list){
   list = (list||[]).filter(Boolean);
+  await adhocSyncAll();
+  list = list.map(d=> Object.assign({id:d.id}, (DataStore.get(PATHS.riskAdhoc)||{})[d.id] || d));
   if(list.length===0){ toast('다운로드할 수시 위험성평가가 없습니다'); return; }
   if(typeof PizZip==='undefined'){ toast('문서 생성 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.'); return; }
   try{
