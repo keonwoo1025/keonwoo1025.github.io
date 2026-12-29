@@ -779,6 +779,17 @@ body{font-variant-numeric:tabular-nums;}
   .d2-tile:hover{transform:none;}
 }
 </style>
+<style id="modalFitFix">
+@media(max-width:620px){
+  .overlay{align-items:flex-end;padding:0;}
+  .modal{display:flex;flex-direction:column;max-height:94vh;max-height:94dvh;}
+  .modal-head{flex:none;}
+  .modal-body{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  .modal-foot{flex:none;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));}
+  .modal-foot .btn{width:100%;margin:0;padding:11px 8px;font-size:13.5px;justify-content:center;}
+  .modal-foot .btn-primary{grid-column:1/-1;order:-1;}
+}
+</style>
 </head>
 <body>
 
@@ -6860,11 +6871,11 @@ function openRiskDetail(id){
       <div class="row2">
         <div>
           <div class="hint" style="margin-bottom:6px;font-weight:700;">${t('dt_photo_site')}</div>
-          ${r.photoBefore ? `<img src="${r.photoBefore}" class="risk-photo-lg" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">` : `<div class="empty" style="padding:30px 10px;">-</div>`}
+          ${r.photoBefore ? `<img src="${r.photoBefore}" class="risk-photo-lg" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#F1F3F6;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">` : `<div class="empty" style="padding:30px 10px;">-</div>`}
         </div>
         <div>
           <div class="hint" style="margin-bottom:6px;font-weight:700;">${t('dt_photo_after')}</div>
-          ${r.photoAfter ? `<img src="${r.photoAfter}" class="risk-photo-lg" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">` : `<div class="empty" style="padding:30px 10px;">-</div>`}
+          ${r.photoAfter ? `<img src="${r.photoAfter}" class="risk-photo-lg" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#F1F3F6;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">` : `<div class="empty" style="padding:30px 10px;">-</div>`}
         </div>
       </div>` : ''}
     </div>
@@ -7532,7 +7543,7 @@ function openNearMissDetail(id){
       </dl>
       ${(State.mode==='admin' && i.photo) ? `
       <div class="divider"></div>
-      <img src="${i.photo}" class="risk-thumb" style="width:100%;max-width:320px;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">
+      <img src="${i.photo}" class="risk-thumb" style="width:100%;max-width:320px;aspect-ratio:4/3;object-fit:contain;background:#F1F3F6;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">
       ` : ''}
     </div>
     <div class="modal-foot">
@@ -7827,8 +7838,8 @@ function openIncidentDetail(id){
       ${(isManager && (i.photo1||i.photo2)) ? `
       <div class="divider"></div>
       <div class="row2">
-        ${i.photo1?`<img src="${i.photo1}" class="risk-thumb" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">`:''}
-        ${i.photo2?`<img src="${i.photo2}" class="risk-thumb" style="width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">`:''}
+        ${i.photo1?`<img src="${i.photo1}" class="risk-thumb" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#F1F3F6;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">`:''}
+        ${i.photo2?`<img src="${i.photo2}" class="risk-thumb" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#F1F3F6;border-radius:10px;border:1px solid var(--line);cursor:zoom-in;">`:''}
       </div>
       ` : ''}
     </div>
