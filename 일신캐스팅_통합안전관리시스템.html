@@ -1371,6 +1371,8 @@ const TRANSLATIONS = {
   nav_s5s_sub:{ko:'3정 정리·정돈 활동 관리',en:'3Jeong 5S activity management',th:'การจัดการกิจกรรม 3Jeong 5S',id:'Manajemen kegiatan 3Jeong 5S',mn:'3Жон 5S ажлын менежмент'},
   nav_trash:{ko:'휴지통'},
   nav_trash_sub:{ko:'삭제한 작업허가·위험성평가·사고접수·3정5S (마스터 전용, 30일 후 영구삭제)'},
+  nav_patrol:{ko:'안전순찰'},
+  nav_patrol_sub:{ko:'순찰 기록 · 근로자 확인서 서명 · 이력 관리 (마스터·안전환경부)'},
   nav_ppe:{ko:'보호구 지급'},
   nav_ppe_sub:{ko:'월별 지급 실적 · 예산 · 지급기준 · 지급대장 (마스터·안전환경부)'},
   bug_th_title:{ko:'제목',en:'Title',th:'หัวข้อ',id:'Judul',mn:'Гарчиг'},
@@ -1926,6 +1928,8 @@ const PATHS = {
   ppeIssues:'ppe_issues',   // 지급 기록 (월 일괄 지급 + 요청 시 지급)
   ppeConfig:'ppe_config',   // 지급 단위(공정)·현행 기준표·인원·인당 기준(안) (main 한 건)
   // 위험성평가 — 한글 가져오기용 (쓰기는 마스터 전용)
+  patrol:'patrol_records',          // 안전순찰 지적 기록 (마스터·안전환경부 전용, 보관 3년)
+  patrolSettings:'patrol_settings', // 안전순찰 설정(차수 이름)
   riskAdhoc:'risk_adhoc',           // 수시 위험성평가 문서(정기와 별도 저장)
   riskBase:'risk_base',             // 기본 평가 항목(개선 건이 아닌 평가표 행, 예: 25년) — 개선 현황·통계에는 섞이지 않음
   riskInfo:'risk_info',             // 평가대상 선정·안전보건정보조사 — 연도_부서별 근로자 수
@@ -1949,6 +1953,7 @@ const VIEW_PATHS = {
   stats: [PATHS.statsWorkforce, PATHS.statsHolidayWork, PATHS.incidents],
   s5s: [PATHS.s5sProduction, PATHS.s5sQuality, PATHS.s5sManagement, PATHS.s5sSafety, PATHS.s5sCommon, PATHS.s5sMonthlyTarget],
   ppe: [PATHS.ppeItems, PATHS.ppeIssues, PATHS.ppeConfig],
+  patrol: [PATHS.patrol, PATHS.patrolSettings, PATHS.risks],
   trash: [], // 휴지통은 DataStore를 쓰지 않고(전체 구독·백업 대상 제외) 메뉴를 열 때만 직접 구독
 };
 const subscribedPaths = new Set();
@@ -2173,6 +2178,7 @@ function requireAdmin(actionLabel){
 ============================================================= */
 const NAV_ITEMS = [
   {id:'dashboard', labelKey:'nav_dashboard', icon:'grid', subKey:'nav_dashboard_sub'},
+  {id:'patrol', labelKey:'nav_patrol', icon:'hard-hat', subKey:'nav_patrol_sub'}, // 마스터·안전환경부 전용
   {id:'permits', labelKey:'nav_permits', icon:'file-check', subKey:'nav_permits_sub'},
   {id:'risks', labelKey:'nav_risks', icon:'alert-triangle', subKey:'nav_risks_sub'},
   {id:'incidents', labelKey:'nav_incidents', icon:'siren', subKey:'nav_incidents_sub'},
@@ -2213,8 +2219,8 @@ function icon(name, size=18){ return `<svg viewBox="0 0 24 24" width="${size}" h
 function renderNav(){
   const nav = document.getElementById('navList');
   const items = State.mode==='partner' ? NAV_ITEMS.filter(i=>i.id==='permits')
-    : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='trash' && (i.id!=='ppe' || isSafetyDept()))
-    : State.mode==='user' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='ppe' && i.id!=='trash')
+    : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='trash' && (i.id!=='ppe' || isSafetyDept()) && (i.id!=='patrol' || isSafetyDept()))
+    : State.mode==='user' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='ppe' && i.id!=='trash' && i.id!=='patrol')
     : NAV_ITEMS; // "통계"는 대시보드 탭만 전체공개, 월별 인원수 입력은 전체관리자 전용(탭에서 갈림) / "3정5S"는 전체관리자·부서관리자 전용
   const itemHtml = item=>{
     const count = navBadgeCount(item.id);
@@ -2229,7 +2235,7 @@ function renderNav(){
     nav.innerHTML = items.map(itemHtml).join('');
   }else{
     const groups = [
-      { key:'nav_group_field',  ids:['dashboard','permits','risks','incidents','tbm','s5s','ppe'] },
+      { key:'nav_group_field',  ids:['dashboard','patrol','permits','risks','incidents','tbm','s5s','ppe'] },
       { key:'nav_group_comm',   ids:['contractors','notices','suggestions','bugs'] },
       { key:'nav_group_record', ids:['stats','trash'] },
     ];
@@ -2294,6 +2300,7 @@ function switchView(id){
   if(State.mode==='dept' && id==='contractors') id = 'dashboard';
   if(State.mode==='user' && id==='contractors') id = 'dashboard';
   if(id==='stats' && State.mode==='partner') id = 'permits'; // 외주업체 계정은 통계 접근 불가(작업허가만)
+  if(id==='patrol' && !canPatrol()) id = (State.mode==='partner' ? 'permits' : 'dashboard'); // 안전순찰은 마스터·안전환경부 계정만
   if(id==='ppe' && !canPpe()) id = (State.mode==='partner' ? 'permits' : 'dashboard'); // 보호구 지급은 마스터·안전환경부 계정만
   if(id==='trash' && State.mode!=='admin') id = (State.mode==='partner' ? 'permits' : 'dashboard'); // 휴지통은 마스터 전용
   if(id==='s5s' && State.mode==='partner') id = 'permits'; // 3정5S는 외주업체 계정은 접근 불가, 일반사용자는 열람만 가능
@@ -2337,6 +2344,7 @@ function renderCurrentView(){
     stats: renderStats,
     s5s: renderS5S,
     ppe: renderPpe,
+    patrol: renderPatrol,
     trash: renderTrash
   }[State.view]||function(){})();
 }
@@ -2357,6 +2365,7 @@ document.getElementById('views').innerHTML = `
   <section class="view" id="view-stats" hidden></section>
   <section class="view" id="view-s5s" hidden></section>
   <section class="view" id="view-ppe" hidden></section>
+  <section class="view" id="view-patrol" hidden></section>
   <section class="view" id="view-trash" hidden></section>
 `;
 
@@ -2369,13 +2378,14 @@ document.getElementById('views').innerHTML = `
 const TRASH_PATH = 'trash';
 const TRASH_DAYS = 30;
 const TRASH_DAY_MS = 86400000;
-const TRASH_KIND_LABEL = { permits:'작업허가', risks:'위험성평가', riskBase:'위험성평가 기본항목', riskAdhoc:'수시 위험성평가', incidents:'사고접수', s5s:'3정5S' };
+const TRASH_KIND_LABEL = { patrol:'안전순찰', permits:'작업허가', risks:'위험성평가', riskBase:'위험성평가 기본항목', riskAdhoc:'수시 위험성평가', incidents:'사고접수', s5s:'3정5S' };
 const TrashState = { items:null, filter:'전체', listening:false };
 function trashSummary(kind, d){
   d = d || {};
   const cut = (x,n)=> { x = String(x==null?'':x).replace(/\s+/g,' ').trim(); return x.length>n ? x.slice(0,n)+'…' : x; };
   if(kind==='permits') return cut([d.company, d.workContent].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
   if(kind==='risks') return cut([d.process, (typeof cleanHazardTextForExport==='function' ? cleanHazardTextForExport(d.hazard||'') : (d.hazard||''))].filter(Boolean).join(' · '),60) + (d.status?` (${d.status})`:'');
+  if(kind==='patrol') return cut([String(d.datetime||'').replace('T',' ').slice(0,16), d.name, d.process].filter(Boolean).join(' · '),60);
   if(kind==='riskAdhoc') return cut([d.baseDate, d.process, d.reason].filter(Boolean).join(' · '),60);
   if(kind==='riskBase') return cut([d.evalYear?d.evalYear+'년':'', d.process, d.hazard].filter(Boolean).join(' · '),60);
   if(kind==='incidents') return cut([String(d.datetime||'').replace('T',' ').slice(0,16), d.process, d.description].filter(Boolean).join(' · '),70) + (d.injuredPerson?` / 사고자 ${d.injuredPerson}`:'');
@@ -2950,6 +2960,7 @@ function renderDashboard(){
       ${CONFIG_IS_PLACEHOLDER ? `<div class="config-banner" style="margin:12px 0 0;">${icon('alert-triangle',15)} ${t('config_banner')}</div>`:''}
     </div>
 
+    ${canPatrol()?`<button type="button" class="pt-big" id="dashPatrolBtn" style="margin:2px 0 14px;">📷 안전순찰 기록 (사진부터 찍기)</button>`:''}
     <section class="d2-hero" style="--tiles:${isAdmin?4:3};" aria-label="${t('dash_pending_title')}">
       <div class="d2-sum ${totalPending===0?'is-done':''}">
         <div class="d2-sum-top">
@@ -3048,6 +3059,8 @@ function renderDashboard(){
   if(periodicBtn) periodicBtn.addEventListener('click', openPeriodicReport);
   const backupBtn = document.getElementById('backupExportBtn');
   if(backupBtn) backupBtn.addEventListener('click', runFullBackupExport);
+  const dashPt = document.getElementById('dashPatrolBtn');
+  if(dashPt) dashPt.addEventListener('click', patrolCapture);
 }
 
 // 대시보드 상태 카드용 입체 아이콘 (광택 + 그림자)
@@ -12816,6 +12829,640 @@ async function downloadS5SXlsxAll(){
 /* ============================================================
    16. 부트스트랩
 ============================================================= */
+/* ============================================================
+   안전순찰 (보호구 미착용·위험행동 지적 기록 → 근로자 확인서 서명 → 이력 관리)
+   - 마스터 + 안전환경부 계정만 사용 (메뉴 자체를 숨김, Firebase 규칙도 동일)
+   - 사진 먼저 → 입력 → 폰 건네기(근로자 서명, 5개 언어) → 이력(차수는 1년 롤링, 같은 큰분류끼리 누적)
+   - 보관 3년: 지난 건은 이 메뉴를 열 때 자동 삭제 (사진 파일은 Cloudinary 'patrol' 폴더에 모아 둠)
+============================================================= */
+const PATROL_RETENTION_DAYS = Math.round(365.25*3);
+const PATROL_WINDOW_DAYS = 365;
+const PATROL_STAGE_DEFAULT = ['1차 경고','2차 시말서','3차 관리부 통보 (징계위원회 회부)'];
+const PATROL_LANGS = [['ko','🇰🇷','한국어'],['en','🇺🇸','English'],['th','🇹🇭','ไทย'],['id','🇮🇩','Indonesia'],['mn','🇲🇳','Монгол']];
+function canPatrol(){ return State.mode==='admin' || isSafetyDept(); }
+
+/* ---- 항목 사전 (ko,en,th,id,mn) : g = ppe(공정/공통 보호구) | situ(상황별 보호구) | behav(위험행동) ---- */
+const PATROL_ITEMS = {
+  helmet:{g:'ppe',l:['안전모','Safety helmet','หมวกนิรภัย','Helm keselamatan','Хамгаалалтын малгай']},
+  glasses:{g:'ppe',l:['보안경','Safety glasses','แว่นตานิรภัย','Kacamata keselamatan','Хамгаалалтын шил']},
+  faceshield:{g:'ppe',l:['차광보안면','Shaded face shield','หน้ากากกันแสงจ้า','Pelindung wajah anti-silau','Гэрэл хаалттай нүүрний хамгаалалт']},
+  heatsuit:{g:'ppe',l:['방열복(앞치마·각반·토시)','Heat-resistant gear (apron, leggings, sleeves)','ชุดกันความร้อน (ผ้ากันเปื้อน ปลอกขา ปลอกแขน)','Pakaian tahan panas (apron, pelindung kaki dan lengan)','Дулаанаас хамгаалах хувцас (хормогч, шилбэвч, ханцуйвч)']},
+  earplug:{g:'ppe',l:['귀마개','Earplugs','ที่อุดหู','Penyumbat telinga','Чихний бөглөө']},
+  earmuff:{g:'ppe',l:['귀덮개','Earmuffs','ที่ครอบหู','Penutup telinga','Чихний хамгаалалт']},
+  mask:{g:'ppe',l:['방진·방독마스크','Dust / gas mask','หน้ากากกันฝุ่น/แก๊ส','Masker debu / gas','Тоос, хийн амны хаалт']},
+  gloves:{g:'ppe',l:['장갑','Gloves','ถุงมือ','Sarung tangan','Бээлий']},
+  insgloves:{g:'ppe',l:['절연장갑','Insulated gloves','ถุงมือฉนวนไฟฟ้า','Sarung tangan isolasi','Тусгаарлагч бээлий']},
+  shoes:{g:'ppe',l:['안전화','Safety shoes','รองเท้านิรภัย','Sepatu keselamatan','Хамгаалалтын гутал']},
+  insshoes:{g:'ppe',l:['절연화','Insulated shoes','รองเท้าฉนวนไฟฟ้า','Sepatu isolasi','Тусгаарлагч гутал']},
+  harness:{g:'situ',l:['안전대(고소작업)','Safety harness (work at height)','เข็มขัดนิรภัย (งานบนที่สูง)','Sabuk pengaman (kerja di ketinggian)','Аюулгүйн бүс (өндөр дэх ажил)']},
+  hotwork:{g:'situ',l:['용접·화기작업 보호구(용접면·용접장갑)','Welding gear (welding shield, gloves)','อุปกรณ์งานเชื่อม (หน้ากากเชื่อม ถุงมือ)','Perlengkapan las (topeng las, sarung tangan)','Гагнуурын хамгаалалт (маск, бээлий)']},
+  grinding:{g:'situ',l:['연마·그라인딩 보호구(보안면·방진마스크)','Grinding gear (face shield, dust mask)','อุปกรณ์งานเจียร (เฟซชีลด์ หน้ากากกันฝุ่น)','Perlengkapan gerinda (pelindung wajah, masker debu)','Нунтаглах ажлын хамгаалалт (нүүрний хамгаалалт, тоосны маск)']},
+  confined:{g:'situ',l:['밀폐공간 작업 호흡보호구','Respirator for confined-space work','อุปกรณ์ช่วยหายใจ (พื้นที่อับอากาศ)','Alat pernapasan (ruang terbatas)','Хаалттай орон зайн амьсгалын хамгаалалт']},
+  chemical:{g:'situ',l:['화학물질 취급 보호구(보호장갑·방독마스크·보호복)','Chemical handling gear (gloves, gas mask, suit)','อุปกรณ์งานสารเคมี (ถุงมือ หน้ากากกันแก๊ส ชุดป้องกัน)','Perlengkapan bahan kimia (sarung tangan, masker gas, pakaian pelindung)','Химийн бодисын хамгаалалт (бээлий, хийн маск, хамгаалалтын хувцас)']},
+  fl_helmet:{g:'situ',l:['지게차 운전 시 안전모','Helmet when driving a forklift','หมวกนิรภัยขณะขับรถยก','Helm saat mengemudikan forklift','Форклифт жолоодох үед хамгаалалтын малгай']},
+  b_under:{g:'behav',l:['인양물 아래 통과·작업','Passing or working under a suspended load','ผ่านหรือทำงานใต้ของที่ยกอยู่','Melintas atau bekerja di bawah beban yang diangkat','Өргөсөн ачааны доогуур өнгөрөх, ажиллах']},
+  b_route:{g:'behav',l:['지게차 동선 안에서 지정 통로 이탈·무단 횡단','Leaving the designated walkway or crossing in the forklift path','ออกนอกทางเดินที่กำหนดหรือข้ามในเส้นทางรถยก','Keluar dari jalur pejalan kaki atau menyeberang di jalur forklift','Тогтоосон алхах замаас гарах, форклифтийн замаар зөрчиж гарах']},
+  b_phone:{g:'behav',l:['보행 중 스마트폰 사용(지게차·설비 구역)','Using a smartphone while walking (forklift / machine areas)','ใช้โทรศัพท์ขณะเดิน (พื้นที่รถยก/เครื่องจักร)','Menggunakan ponsel sambil berjalan (area forklift/mesin)','Явж байхдаа утас ашиглах (форклифт, тоног төхөөрөмжийн бүс)']},
+  b_loto:{g:'behav',l:['설비 가동 중 정지·잠금 없이 청소·점검·정비','Cleaning, checking or repairing machines without stopping and locking them','ทำความสะอาด ตรวจ หรือซ่อมเครื่องจักรโดยไม่หยุดและล็อก','Membersihkan, memeriksa, atau memperbaiki mesin tanpa dimatikan dan dikunci','Төхөөрөмжийг зогсоож цоожлохгүйгээр цэвэрлэх, шалгах, засах']},
+  b_guard:{g:'behav',l:['방호장치·인터록·비상정지 장치 임의 해제·우회','Disabling or bypassing guards, interlocks or emergency stops','ปิดหรือหลีกเลี่ยงอุปกรณ์ป้องกัน อินเตอร์ล็อก หรือปุ่มหยุดฉุกเฉิน','Menonaktifkan atau melewati pelindung, interlock, atau tombol darurat','Хамгаалалтын хаалт, интерлок, яаралтай зогсоох төхөөрөмжийг салгах, тойрох']},
+  b_hot:{g:'behav',l:['허가 없이 용접·절단 등 화기작업','Hot work (welding, cutting) without a permit','งานที่เกิดความร้อน (เชื่อม ตัด) โดยไม่มีใบอนุญาต','Pekerjaan panas (las, potong) tanpa izin','Зөвшөөрөлгүй гагнах, огтлох зэрэг галтай ажил']},
+  b_molten:{g:'behav',l:['용탕 취급 구역 무단 접근','Entering the molten-metal area without authorization','เข้าพื้นที่น้ำโลหะหลอมเหลวโดยไม่ได้รับอนุญาต','Memasuki area logam cair tanpa izin','Хайлсан металлын бүсэд зөвшөөрөлгүй орох']},
+  b_speed:{g:'behav',l:['지게차·운반차량 속도위반, 부적절한 탑승','Speeding or improper riding on forklifts / vehicles','ขับเร็วเกินกำหนดหรือโดยสารไม่เหมาะสมบนรถยก/รถขนส่ง','Melanggar batas kecepatan atau menumpang secara tidak benar di forklift/kendaraan','Форклифт, тээврийн хэрэгслийн хурд хэтрүүлэх, зохисгүй сууж явах']},
+  b_height:{g:'behav',l:['고소작업 시 추락방지 조치 미실시','No fall-prevention measures during work at height','ไม่มีมาตรการป้องกันการตกขณะทำงานบนที่สูง','Tidak ada tindakan pencegahan jatuh saat bekerja di ketinggian','Өндөр дэх ажлын үед уналтаас сэргийлэх арга хэмжээ аваагүй']},
+  b_belt:{g:'behav',l:['지게차 안전벨트 미착용','Not wearing the forklift seat belt','ไม่คาดเข็มขัดนิรภัยในรถยก','Tidak memakai sabuk pengaman forklift','Форклифтийн суудлын бүсээ зүүгээгүй']},
+};
+const PATROL_COMMON = ['helmet','mask','earplug','gloves','shoes'];            // 전 공정 공통 (안전모는 실내 제외 공장 구역)
+const PATROL_SITU = ['harness','hotwork','grinding','confined','chemical','fl_helmet']; // 상황별 (모든 공정)
+const PATROL_BEHAV = ['b_under','b_route','b_phone','b_loto','b_guard','b_hot','b_molten','b_speed','b_height','b_belt'];
+// 착용기준 PPT(공정군별) 기준. 공통 항목은 위 PATROL_COMMON 으로 따로 보여준다.
+const PATROL_STD = {
+  '용해':['helmet','glasses','faceshield','heatsuit'], '보온로':['helmet','glasses','faceshield','heatsuit'], '주입':['helmet','glasses','faceshield','heatsuit'],
+  '래들보수':['helmet','glasses','faceshield','heatsuit'], 'UVT':['helmet','glasses','faceshield','heatsuit'],
+  '조형':['helmet','glasses'], '사처리':['helmet','glasses'], '후처리':['helmet','glasses','earmuff'], '환경정리':['helmet','glasses'],
+  '공정품질':['helmet','glasses'], '집진기':['helmet','glasses'], '스펙트로':['helmet','glasses'],
+  '전기':['helmet','glasses','insgloves','insshoes'], '기계':['helmet','glasses','faceshield'], '합리화':['helmet','glasses','faceshield'], '개발':['helmet','glasses','faceshield'],
+  '생산관리':['helmet','glasses'], '실험실':['helmet','glasses','faceshield','mask'],
+};
+const PATROL_CAT_L = {
+  ppe:['보호구 미착용','Protective equipment not worn','ไม่สวมอุปกรณ์ป้องกัน','Tidak memakai APD','Хамгаалалтын хэрэгсэл зүүгээгүй'],
+  behavior:['위험행동','Unsafe behavior','พฤติกรรมเสี่ยง','Perilaku berbahaya','Аюултай үйлдэл'],
+};
+const PATROL_OTHER_L = ['기타','Other','อื่นๆ','Lainnya','Бусад'];
+const PATROL_UI = {
+  title:['안전수칙 확인서','Safety Rules Confirmation','แบบยืนยันกฎความปลอดภัย','Konfirmasi Aturan Keselamatan','Аюулгүйн дүрмийн баталгаажуулалт'],
+  when:['일시','Date / time','วันที่ / เวลา','Tanggal / waktu','Огноо, цаг'],
+  proc:['공정','Process','แผนก/กระบวนการ','Proses','Үйл явц'],
+  loc:['위치','Location','สถานที่','Lokasi','Байршил'],
+  found:['확인된 내용','What was found','สิ่งที่พบ','Hal yang ditemukan','Илэрсэн зүйл'],
+  photos:['사진','Photos','รูปภาพ','Foto','Зураг'],
+  body:['오늘 현장 안전순찰 중 위 내용이 확인되어 안내를 받았습니다.\n안전한 작업을 위해 보호구를 올바르게 착용하고 안전수칙을 지키겠습니다.',
+        'During today\'s safety patrol, the above was found and I have been informed.\nFor safe work, I will wear protective equipment correctly and follow the safety rules.',
+        'ในการตรวจความปลอดภัยวันนี้ พบสิ่งที่ระบุข้างต้น และฉันได้รับแจ้งแล้ว\nเพื่อความปลอดภัยในการทำงาน ฉันจะสวมอุปกรณ์ป้องกันให้ถูกต้องและปฏิบัติตามกฎความปลอดภัย',
+        'Dalam patroli keselamatan hari ini, hal di atas ditemukan dan saya telah diberi tahu.\nDemi keselamatan kerja, saya akan memakai alat pelindung dengan benar dan mematuhi aturan keselamatan.',
+        'Өнөөдрийн аюулгүйн эргүүлийн үеэр дээрх зүйл илэрч, надад мэдэгдсэн.\nАюулгүй ажиллахын тулд хамгаалалтын хэрэгслийг зөв зүүж, аюулгүйн дүрмийг дагаж мөрдөнө.'],
+  keep:['※ 이 확인서는 기록으로 보관됩니다.','※ This confirmation is kept as a record.','※ แบบยืนยันนี้จะถูกเก็บเป็นบันทึก','※ Konfirmasi ini disimpan sebagai catatan.','※ Энэ баталгаажуулалтыг бүртгэл болгон хадгална.'],
+  nameLbl:['확인자 성명','Name','ชื่อผู้ยืนยัน','Nama','Нэр'],
+  signHere:['아래 네모칸에 손가락으로 서명해 주세요','Please sign in the box below with your finger','กรุณาเซ็นชื่อในช่องด้านล่างด้วยนิ้วมือ','Silakan tanda tangan di kotak di bawah dengan jari','Доорх нүдэнд хуруугаараа гарын үсэг зурна уу'],
+  clear:['지우기','Clear','ล้าง','Hapus','Арилгах'],
+  done:['서명 완료','Sign','ลงนามเสร็จสิ้น','Selesai tanda tangan','Гарын үсэг зурж дууслаа'],
+  need:['서명해 주세요','Please sign first','กรุณาเซ็นชื่อก่อน','Silakan tanda tangan dahulu','Эхлээд гарын үсэг зурна уу'],
+  thanks:['확인되었습니다. 감사합니다.','Confirmed. Thank you.','ยืนยันเรียบร้อยแล้ว ขอบคุณ','Telah dikonfirmasi. Terima kasih.','Баталгаажлаа. Баярлалаа.'],
+  giveBack:['순찰자에게 폰을 돌려주세요','Please hand the phone back','กรุณาคืนโทรศัพท์','Mohon kembalikan ponsel','Утсыг буцааж өгнө үү'],
+  pLine:['이 기록(사진·서명 포함)은 안전관리 목적으로 보관됩니다.','This record (including photos and signature) is kept for safety management.','บันทึกนี้ (รวมรูปภาพและลายเซ็น) เก็บไว้เพื่อการบริหารความปลอดภัย','Catatan ini (termasuk foto dan tanda tangan) disimpan untuk manajemen keselamatan.','Энэ бүртгэлийг (зураг, гарын үсэг орно) аюулгүй байдлын удирдлагын зорилгоор хадгална.'],
+  pMore:['자세히 보기','Details','ดูรายละเอียด','Lihat detail','Дэлгэрэнгүй'],
+  pPurpose:['수집 목적','Purpose','วัตถุประสงค์','Tujuan','Зорилго'],
+  pPurposeV:['현장 안전관리 및 안전수칙 이행 확인','Site safety management and checking compliance with safety rules','การบริหารความปลอดภัยหน้างานและการตรวจสอบการปฏิบัติตามกฎ','Manajemen keselamatan lokasi dan pemeriksaan kepatuhan aturan keselamatan','Талбайн аюулгүй байдлын удирдлага, дүрэм мөрдөлтийн шалгалт'],
+  pItems:['수집 항목','Data collected','ข้อมูลที่เก็บ','Data yang dikumpulkan','Цуглуулах мэдээлэл'],
+  pItemsV:['이름, 공정, 위치, 사진, 서명, 일시','Name, process, location, photos, signature, date/time','ชื่อ แผนก สถานที่ รูปภาพ ลายเซ็น วันที่/เวลา','Nama, proses, lokasi, foto, tanda tangan, tanggal/waktu','Нэр, үйл явц, байршил, зураг, гарын үсэг, огноо/цаг'],
+  pKeep:['보관기간','Retention','ระยะเวลาเก็บ','Masa simpan','Хадгалах хугацаа'],
+  pKeepV:['3년 (기간이 지나면 삭제)','3 years (deleted afterwards)','3 ปี (ลบเมื่อครบกำหนด)','3 tahun (dihapus setelahnya)','3 жил (хугацаа дуусвал устгана)'],
+  pWho:['열람 가능자','Who can view','ผู้ที่ดูได้','Yang dapat melihat','Хэн үзэх эрхтэй'],
+  pWhoV:['안전환경부 담당자','Safety & Environment Dept. staff','เจ้าหน้าที่ฝ่ายความปลอดภัยและสิ่งแวดล้อม','Petugas Departemen Keselamatan & Lingkungan','Аюулгүй байдал, байгаль орчны хэлтсийн ажилтан'],
+  pAsk:['문의','Contact','สอบถาม','Kontak','Лавлах'],
+  pAskV:['안전환경부','Safety & Environment Dept.','ฝ่ายความปลอดภัยและสิ่งแวดล้อม','Departemen Keselamatan & Lingkungan','Аюулгүй байдал, байгаль орчны хэлтэс'],
+};
+function pu(key, li){ const a = PATROL_UI[key]; return a ? (a[li]!=null?a[li]:a[0]) : ''; }
+function patrolItemLabel(key, li){ const it = PATROL_ITEMS[key]; return it ? it.l[li||0] : key; }
+
+/* ---- 설정(차수 이름) · 기록 조회 · 차수 계산 ---- */
+function patrolStageLabels(){
+  const s = (DataStore.get(PATHS.patrolSettings)||{}).main || {};
+  const a = Array.isArray(s.stageLabels) ? s.stageLabels : (s.stageLabels ? Object.values(s.stageLabels) : []);
+  return [0,1,2].map(i=> (a[i] && String(a[i]).trim()) || PATROL_STAGE_DEFAULT[i]);
+}
+function patrolStageLabel(n){ const L = patrolStageLabels(); return L[Math.min(Math.max(n||1,1),3)-1]; }
+function patrolNameKey(name){ return String(name||'').replace(/\s+/g,'').toLowerCase(); }
+function patrolPersonKey(r){ return r.personKey || (patrolNameKey(r.name)+'|'+(r.process||'')); }
+function patrolRecords(){ return objToArr(DataStore.get(PATHS.patrol)); }
+function patrolMs(r){ const t0 = new Date(r.datetime||r.createdAt||0).getTime(); return isNaN(t0) ? (r.createdAt||0) : t0; }
+function patrolNowLocal(){ const d = new Date(Date.now() - new Date().getTimezoneOffset()*60000); return d.toISOString().slice(0,16); }
+function patrolFmtTs(ts){ if(!ts) return ''; const d=new Date(ts); if(isNaN(d)) return ''; const z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; }
+function patrolFmt(dt){ return String(dt||'').replace('T',' ').slice(0,16); }
+// 차수 = (같은 사람, 같은 큰분류) 이전 건 중 기준일 직전 1년 이내 개수 + 1 (최대 3)
+function patrolStageFor(personKey, category, dtISO, excludeId){
+  const at = new Date(dtISO||patrolNowLocal()).getTime();
+  const from = at - PATROL_WINDOW_DAYS*86400000;
+  const n = patrolRecords().filter(r=> r.id!==excludeId && r.status!=='draft' && patrolPersonKey(r)===personKey && (r.category||'ppe')===category && patrolMs(r)<at && patrolMs(r)>=from).length;
+  return Math.min(n+1, 3);
+}
+function patrolInWindow(r){ return (Date.now()-patrolMs(r)) <= PATROL_WINDOW_DAYS*86400000; }
+function patrolItemsText(r, li){
+  const keys = Array.isArray(r.items) ? r.items : (r.items ? Object.values(r.items) : []);
+  const parts = keys.map(k=> patrolItemLabel(k, li));
+  if(r.otherText) parts.push((li==null||li===0 ? '기타' : PATROL_OTHER_L[li]) + ': ' + r.otherText);
+  return parts.join(', ');
+}
+function patrolPhotos(r){ return Array.isArray(r.photos) ? r.photos.filter(Boolean) : (r.photos ? Object.values(r.photos).filter(Boolean) : []); }
+function patrolStatusBadge(r){
+  const m = { draft:['입력 대기','#9A6B00','#FFF4D6'], pending:['서명 대기','#9A6B00','#FFF4D6'], signed:['서명 완료','#0F7B3F','#DDF5E7'], refused:['서명 거부','#B42318','#FDE4E1'] };
+  const x = m[r.status] || ['-','#555','#eee'];
+  return `<span class="pt-badge" style="color:${x[1]};background:${x[2]};">${x[0]}</span>`;
+}
+function patrolStageBadge(r){
+  if(r.status==='draft') return '';
+  const n = r.stage||1; const colors = ['#2563EB','#D97706','#B42318'];
+  return `<span class="pt-badge" style="color:#fff;background:${colors[Math.min(n,3)-1]};">${esc(patrolStageLabel(n))}</span>${patrolInWindow(r)?'':'<span class="pt-badge" style="color:#667;background:#EEF0F3;">1년 경과</span>'}`;
+}
+
+/* ---- 3년 지난 건 자동 삭제 (마스터·안전환경부가 메뉴를 열 때, 1시간에 한 번만 확인) ---- */
+let _patrolPurgeAt = 0;
+async function patrolPurgeOld(){
+  if(!canPatrol() || Date.now()-_patrolPurgeAt < 3600000) return;
+  const all = patrolRecords(); if(!all.length) return;   // 데이터가 아직 안 들어왔으면 다음에
+  _patrolPurgeAt = Date.now();
+  const cutoff = Date.now() - PATROL_RETENTION_DAYS*86400000;
+  const old = all.filter(r=> patrolMs(r) < cutoff);
+  for(const r of old){ try{ await DataStore.remove(PATHS.patrol, r.id); }catch(e){} }
+  if(old.length) toast(`보관기간(3년)이 지난 순찰 기록 ${old.length}건을 삭제했습니다`);
+}
+
+/* ---- 스타일 ---- */
+(function(){
+  const s = document.createElement('style');
+  s.textContent = `
+  .pt-badge{display:inline-block;font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;margin-right:4px;white-space:nowrap;}
+  .pt-big{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;font-size:19px;font-weight:800;padding:18px 14px;border-radius:14px;border:none;background:var(--safety);color:#fff;cursor:pointer;box-shadow:0 6px 16px rgba(234,88,12,.28);}
+  .pt-big.alt{background:#fff;color:var(--ink);border:1.5px solid var(--line);box-shadow:none;font-size:15px;padding:13px;}
+  .pt-filter{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;}
+  .pt-filter .pt-q{grid-column:1 / -1;}
+  .pt-filter input,.pt-filter select,.pt-filter button{min-width:0;width:100%;}
+  @media(min-width:900px){.pt-filter{display:flex;flex-wrap:wrap;align-items:center;}.pt-filter .pt-q{flex:1 1 160px;}.pt-filter input,.pt-filter select,.pt-filter button{width:auto;}}
+  #patrolWorker .foot{margin-top:26px;padding-top:10px;border-top:1px dashed var(--line);display:flex;flex-direction:column;gap:8px;}
+  .pt-list{display:grid;grid-template-columns:1fr;gap:10px;}
+  @media(min-width:900px){.pt-list{grid-template-columns:1fr 1fr 1fr;}}
+  .pt-card{border:1px solid var(--line);background:#fff;border-radius:12px;padding:12px 14px;cursor:pointer;}
+  .pt-card:hover{border-color:var(--safety);}
+  .pt-chip{display:inline-flex;align-items:center;padding:11px 14px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font-size:14.5px;font-weight:600;cursor:pointer;margin:0 8px 8px 0;line-height:1.3;text-align:left;}
+  .pt-chip.on{background:#FFF1E6;border-color:var(--safety);color:#B54708;}
+  .pt-seg{display:flex;gap:8px;margin-bottom:10px;}
+  .pt-seg button{flex:1;padding:14px 8px;font-size:16px;font-weight:800;border-radius:12px;border:2px solid var(--line);background:#fff;cursor:pointer;}
+  .pt-seg button.on{border-color:var(--safety);background:#FFF1E6;color:#B54708;}
+  .pt-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;}
+  .pt-thumbs .th{position:relative;width:86px;height:86px;border-radius:10px;overflow:hidden;border:1px solid var(--line);}
+  .pt-thumbs img{width:100%;height:100%;object-fit:cover;display:block;}
+  .pt-thumbs .th .x{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:none;background:rgba(20,25,43,.75);color:#fff;font-size:12px;cursor:pointer;}
+  .pt-thumbs .th .up{position:absolute;inset:0;background:rgba(255,255,255,.65);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;}
+  .pt-add{width:86px;height:86px;border-radius:10px;border:2px dashed var(--line);background:#fff;font-size:12.5px;font-weight:700;color:var(--ink-soft);cursor:pointer;}
+  .pt-hint{border:1px solid var(--line);background:#F7F8FA;border-radius:10px;padding:10px 12px;margin-top:6px;font-size:13px;line-height:1.5;}
+  .pt-hint .ln{display:flex;gap:6px;align-items:flex-start;padding:3px 0;border-top:1px dashed #e3e6ea;}
+  .pt-hint .ln:first-of-type{border-top:none;}
+  .pt-sticky{position:sticky;bottom:0;background:#fff;padding:10px 0 4px;display:flex;gap:8px;border-top:1px solid var(--line);margin-top:10px;}
+  .pt-sticky .btn{flex:1;padding:15px 8px;font-size:15.5px;font-weight:800;}
+  #patrolWorker{position:fixed;inset:0;background:#fff;z-index:280;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  #patrolWorker .wrap{max-width:560px;margin:0 auto;padding:14px 16px 40px;}
+  #patrolWorker .langs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;}
+  #patrolWorker .langs button{flex:1 1 auto;min-width:56px;padding:11px 6px;border-radius:10px;border:2px solid var(--line);background:#fff;font-size:20px;cursor:pointer;line-height:1.1;}
+  #patrolWorker .langs button small{display:block;font-size:10.5px;font-weight:700;margin-top:2px;color:var(--ink-soft);}
+  #patrolWorker .langs button.on{border-color:var(--safety);background:#FFF1E6;}
+  #patrolWorker h2{font-size:22px;margin:4px 0 12px;}
+  #patrolWorker .row{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px;}
+  #patrolWorker .row b{flex:0 0 84px;color:var(--ink-soft);font-weight:700;}
+  #patrolWorker .found{background:#FFF7ED;border:1.5px solid #F7B27A;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:16px;font-weight:700;line-height:1.6;}
+  #patrolWorker .body{font-size:15.5px;line-height:1.7;white-space:pre-wrap;margin:12px 0;}
+  #patrolWorker canvas{width:100%;aspect-ratio:5/2;border:2px solid var(--ink);border-radius:12px;background:#fff;touch-action:none;display:block;}
+  #patrolWorker details{font-size:12.5px;color:var(--ink-soft);margin:10px 0;}
+  #patrolWorker details summary{cursor:pointer;}
+  #patrolWorker .pimgs{display:flex;gap:8px;overflow-x:auto;margin:8px 0;}
+  #patrolWorker .pimgs img{height:150px;border-radius:10px;border:1px solid var(--line);flex:0 0 auto;}
+  `;
+  document.head.appendChild(s);
+})();
+
+/* ============================================================
+   목록 화면
+============================================================= */
+const PatrolView = { q:'', from:'', to:'', cat:'', stage:'' };
+function renderPatrol(){
+  const el = document.getElementById('view-patrol'); if(!el) return;
+  if(!canPatrol()){ el.innerHTML = ''; return; }
+  patrolPurgeOld();
+  const all = patrolRecords().sort((a,b)=> patrolMs(b)-patrolMs(a));
+  const pending = all.filter(r=> r.status==='draft' || r.status==='pending');
+  let done = all.filter(r=> r.status==='signed' || r.status==='refused');
+  const q = patrolNameKey(PatrolView.q);
+  if(q) done = done.filter(r=> patrolNameKey(r.name).includes(q));
+  if(PatrolView.from) done = done.filter(r=> String(r.datetime||'').slice(0,10) >= PatrolView.from);
+  if(PatrolView.to) done = done.filter(r=> String(r.datetime||'').slice(0,10) <= PatrolView.to);
+  if(PatrolView.cat) done = done.filter(r=> (r.category||'ppe')===PatrolView.cat);
+  if(PatrolView.stage) done = done.filter(r=> String(r.stage||1)===PatrolView.stage);
+  const card = r=>`
+    <div class="pt-card" data-pid="${r.id}">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;">
+        <div><b style="font-size:15.5px;">${esc(r.name||'(이름 미입력)')}</b> <span style="color:var(--ink-soft);font-size:13px;">${esc(r.process||'-')}${r.location?' · '+esc(r.location):''}</span></div>
+        <div style="text-align:right;">${patrolStatusBadge(r)}</div>
+      </div>
+      <div style="font-size:13px;margin:5px 0;line-height:1.5;">${esc(PATROL_CAT_L[r.category||'ppe'][0])}${patrolItemsText(r)?' · '+esc(patrolItemsText(r)):''}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+        <span style="font-size:12px;color:var(--ink-faint);">${esc(patrolFmt(r.datetime))}${patrolPhotos(r).length?` · 📷${patrolPhotos(r).length}`:''}</span>
+        <span>${patrolStageBadge(r)}</span>
+      </div>
+    </div>`;
+  el.innerHTML = `
+    <div style="max-width:1100px;">
+      <div style="display:grid;gap:10px;grid-template-columns:1fr;margin-bottom:14px;" class="pt-top">
+        <button class="pt-big" id="ptCapture">📷 순찰 기록 (사진 먼저 찍기)</button>
+        <button class="pt-big alt" id="ptHazard">⚠ 위험요인 발견 → 위험성평가(정기)에 바로 등록</button>
+      </div>
+      ${pending.length ? `
+      <div class="card" style="padding:14px;margin-bottom:14px;border-color:#F7B27A;background:#FFFBF5;">
+        <div style="font-weight:800;margin-bottom:8px;">입력·서명 대기 ${pending.length}건</div>
+        <div class="pt-list">${pending.map(card).join('')}</div>
+      </div>` : ''}
+      <div class="card" style="padding:14px;">
+        <div class="pt-filter">
+          <input type="text" id="ptQ" placeholder="이름 검색" value="${esc(PatrolView.q)}" class="pt-q">
+          <input type="date" id="ptFrom" value="${PatrolView.from}" title="시작일">
+          <input type="date" id="ptTo" value="${PatrolView.to}" title="종료일">
+          <select id="ptCat"><option value="">유형 전체</option><option value="ppe" ${PatrolView.cat==='ppe'?'selected':''}>보호구 미착용</option><option value="behavior" ${PatrolView.cat==='behavior'?'selected':''}>위험행동</option></select>
+          <select id="ptStage"><option value="">차수 전체</option>${[1,2,3].map(n=>`<option value="${n}" ${PatrolView.stage===String(n)?'selected':''}>${esc(patrolStageLabel(n))}</option>`).join('')}</select>
+          <button class="btn btn-sm" id="ptExcel">${icon('download',14)} 엑셀</button>
+          <button class="btn btn-sm" id="ptSettings">⚙ 차수 이름</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:8px;">${done.length}건 · 이름을 누르면 개인별 이력을 볼 수 있습니다 · 보관기간 3년(지나면 자동 삭제)</div>
+        ${done.length ? `<div class="pt-list">${done.map(card).join('')}</div>` : '<div class="empty" style="padding:24px 0;">기록이 없습니다</div>'}
+      </div>
+    </div>`;
+  el.querySelector('#ptCapture').addEventListener('click', patrolCapture);
+  el.querySelector('#ptHazard').addEventListener('click', patrolHazardModal);
+  el.querySelectorAll('.pt-card').forEach(c=> c.addEventListener('click', ()=> patrolDetail(c.dataset.pid)));
+  const bindF = (id, key)=>{ const x = el.querySelector(id); x.addEventListener(key==='q'?'input':'change', ()=>{ PatrolView[key] = x.value; if(key==='q'){ const pos = x.selectionStart; renderPatrol(); const n = document.getElementById('ptQ'); n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } else renderPatrol(); }); };
+  bindF('#ptQ','q'); bindF('#ptFrom','from'); bindF('#ptTo','to'); bindF('#ptCat','cat'); bindF('#ptStage','stage');
+  el.querySelector('#ptExcel').addEventListener('click', ()=> patrolExcel(done, '순찰이력'));
+  el.querySelector('#ptSettings').addEventListener('click', patrolSettingsModal);
+}
+
+/* ============================================================
+   촬영 → 입력 대기 기록 즉시 생성 → 입력 폼
+============================================================= */
+let PF = null; // 현재 열려 있는 입력 폼 상태
+function patrolCapture(){
+  if(!canPatrol()) return;
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.setAttribute('capture','environment');
+  inp.style.display = 'none'; document.body.appendChild(inp);
+  inp.addEventListener('change', async ()=>{
+    const file = inp.files && inp.files[0]; inp.remove(); if(!file) return;
+    if(State.view!=='patrol') switchView('patrol');
+    try{
+      const id = await DataStore.push(PATHS.patrol, { status:'draft', category:'ppe', datetime:patrolNowLocal(), createdAt:Date.now(), createdBy: State.mode==='admin'?'마스터':(State.dept||''), photos:[] });
+      patrolOpenForm(id, file);
+    }catch(e){ toast('기록을 만들지 못했습니다. 다시 시도해주세요'); }
+  });
+  inp.click();
+}
+// 사진 한 장 추가(압축 → 업로드). 폼이 열려 있으면 썸네일 갱신, 업로드가 끝나면 DB의 photos에도 바로 반영
+function patrolAddPhoto(recId, file){
+  if(!PF || PF.id!==recId) return;
+  const ent = { local: URL.createObjectURL(file), url:'', uploading:true };
+  PF.photos.push(ent); patrolRenderThumbs();
+  const p = (async ()=>{
+    try{
+      const small = await compressImageFile(file, 1600, 0.8);
+      ent.url = await uploadFileToStorage(small, 'patrol');
+      const cur = (DataStore.get(PATHS.patrol)||{})[recId] || {};
+      const arr = patrolPhotos(cur); if(!arr.includes(ent.url)) arr.push(ent.url);
+      await DataStore.update(PATHS.patrol, recId, { photos: arr });
+    }catch(e){
+      console.error(e); toast('사진 업로드에 실패했습니다. 다시 찍어주세요');
+      if(PF){ PF.photos = PF.photos.filter(x=>x!==ent); }
+    }
+    ent.uploading = false; patrolRenderThumbs();
+  })();
+  PF.pending.push(p);
+}
+function patrolRenderThumbs(){
+  const box = document.getElementById('pfThumbs'); if(!box || !PF) return;
+  box.innerHTML = PF.photos.map((p,i)=>`<div class="th"><img src="${p.url||p.local}">${p.uploading?'<div class="up">올리는 중…</div>':`<button class="x" data-i="${i}" type="button">✕</button>`}</div>`).join('')
+    + `<button class="pt-add" id="pfAddPhoto" type="button">＋ 사진<br>추가</button>`;
+  box.querySelectorAll('.x').forEach(b=> b.addEventListener('click', async ()=>{
+    const ent = PF.photos[+b.dataset.i]; PF.photos.splice(+b.dataset.i,1); patrolRenderThumbs();
+    try{ await DataStore.update(PATHS.patrol, PF.id, { photos: PF.photos.map(x=>x.url).filter(Boolean) }); }catch(e){}
+  }));
+  const add = document.getElementById('pfAddPhoto');
+  if(add) add.addEventListener('click', ()=>{
+    const inp = document.createElement('input'); inp.type='file'; inp.accept='image/*'; inp.setAttribute('capture','environment'); inp.style.display='none'; document.body.appendChild(inp);
+    inp.addEventListener('change', ()=>{ const f = inp.files && inp.files[0]; inp.remove(); if(f && PF) patrolAddPhoto(PF.id, f); });
+    inp.click();
+  });
+}
+
+/* ============================================================
+   입력 폼
+============================================================= */
+function patrolChipsHtml(){
+  const sel = PF.items;
+  const chip = k=>`<button type="button" class="pt-chip ${sel.has(k)?'on':''}" data-k="${k}">${esc(patrolItemLabel(k,0))}</button>`;
+  const other = `<button type="button" class="pt-chip ${PF.otherOn?'on':''}" data-k="__other">＋ 기타(직접입력)</button>`;
+  const otherIn = PF.otherOn ? `<input type="text" id="pfOther" placeholder="내용 (번역되지 않고 한국어로 표시됩니다)" value="${esc(PF.otherText)}" style="margin:2px 0 8px;">` : '';
+  if(PF.category==='behavior'){
+    return `<div>${PATROL_BEHAV.map(chip).join('')}${other}</div>${otherIn}`;
+  }
+  const std = (PATROL_STD[PF.process]||[]).filter(k=>!PATROL_COMMON.includes(k));
+  return `
+    ${PF.process ? `<div style="font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:4px 0 6px;">${esc(PF.process)} 공정 기준</div><div>${(std.length?std:[]).map(chip).join('') || '<span class="hint">이 공정만의 추가 항목은 없습니다</span>'}</div>` : '<div class="hint" style="margin:4px 0 8px;">공정을 고르면 그 공정 기준 항목이 먼저 나옵니다</div>'}
+    <div style="font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:6px 0;">공통 (전 공정)</div><div>${PATROL_COMMON.map(chip).join('')}</div>
+    <div style="font-size:12.5px;font-weight:700;color:var(--ink-soft);margin:6px 0;">상황별 (작업 중일 때)</div><div>${PATROL_SITU.map(chip).join('')}${other}</div>${otherIn}`;
+}
+function patrolHintHtml(){
+  const name = PF.name.trim(); const nk = patrolNameKey(name);
+  if(!nk) return '';
+  const recs = patrolRecords().filter(r=> r.id!==PF.id && r.status!=='draft' && patrolNameKey(r.name)===nk).sort((a,b)=> patrolMs(b)-patrolMs(a));
+  if(!recs.length) return name.length>=2 ? `<div class="pt-hint" style="color:var(--ink-soft);">이 이름의 이력이 없습니다 (처음 기록)</div>` : '';
+  const groups = {}; recs.forEach(r=>{ (groups[patrolPersonKey(r)] = groups[patrolPersonKey(r)] || []).push(r); });
+  const curKey = PF.linkKey || (nk+'|'+PF.process);
+  const html = Object.keys(groups).map(k=>{
+    const g = groups[k]; const proc = g[0].process||'-'; const same = (k===curKey);
+    const linkBtn = (!same && PF.process) ? `<button type="button" class="btn btn-sm" data-link="${esc(k)}" style="margin-left:6px;">같은 사람</button>` : '';
+    const note = same ? '' : `<span style="color:#B54708;font-weight:700;">동명이인 가능성(공정 다름)</span>`;
+    return `<div style="margin-bottom:6px;"><b>${esc(g[0].name)}</b> · ${esc(proc)} ${note}${linkBtn}
+      ${g.slice(0,6).map(r=>`<div class="ln"><span>${patrolInWindow(r)?'🔴':'⚪'}</span><span>${esc(patrolFmt(r.datetime).slice(0,10))} · ${esc(PATROL_CAT_L[r.category||'ppe'][0])}${patrolItemsText(r)?' · '+esc(patrolItemsText(r)):''} <b>[${esc(patrolStageLabel(r.stage||1))}]</b>${r.status==='refused'?' (서명거부)':''}</span></div>`).join('')}
+      ${g.length>6?`<div class="ln" style="color:var(--ink-faint);">… 외 ${g.length-6}건</div>`:''}</div>`;
+  }).join('');
+  return `<div class="pt-hint"><div style="font-weight:800;margin-bottom:4px;">과거 이력 <span style="font-weight:500;color:var(--ink-soft);">(🔴 1년 이내 / ⚪ 1년 경과)</span></div>${html}</div>`;
+}
+function patrolStageCalc(){
+  const nk = patrolNameKey(PF.name);
+  const key = PF.linkKey || (nk+'|'+PF.process);
+  return { key, auto: nk ? patrolStageFor(key, PF.category, PF.datetime, PF.id) : 1 };
+}
+function patrolRefreshStage(){
+  const box = document.getElementById('pfStage'); if(!box) return;
+  const c = patrolStageCalc(); const cur = PF.stageManual ? PF.stage : c.auto;
+  box.innerHTML = `<label style="font-weight:700;font-size:13px;">차수 <span style="font-weight:500;color:var(--ink-soft);">(자동 제안 · 필요하면 직접 변경)</span></label>
+    <select id="pfStageSel" style="margin-top:4px;">${[1,2,3].map(n=>`<option value="${n}" ${cur===n?'selected':''}>${esc(patrolStageLabel(n))}${n===c.auto?' (자동)':''}</option>`).join('')}</select>`;
+  document.getElementById('pfStageSel').addEventListener('change', e=>{ PF.stage = +e.target.value; PF.stageManual = (PF.stage!==c.auto); });
+}
+function patrolOpenForm(id, firstFile){
+  const raw = (DataStore.get(PATHS.patrol)||{})[id] || {};
+  const items = Array.isArray(raw.items) ? raw.items : (raw.items ? Object.values(raw.items) : []);
+  PF = { id, photos: patrolPhotos(raw).map(u=>({url:u,local:u,uploading:false})), pending:[], name:raw.name||'', process:raw.process||'', location:raw.location||(localStorage.getItem('pt_last_loc')||''),
+    category: raw.category||'ppe', items:new Set(items), otherOn: !!raw.otherText, otherText: raw.otherText||'', datetime: raw.datetime||patrolNowLocal(),
+    stage: raw.stage||1, stageManual: !!raw.stageManual, linkKey: raw.personKey||'' };
+  const render = ()=>{
+    showModal(`
+      <div class="modal-head"><h3>순찰 기록</h3><button class="x-btn" data-close>✕</button></div>
+      <div class="modal-body">
+        <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:6px;">일시 ${esc(patrolFmt(PF.datetime))} (사진 찍은 시각)</div>
+        <div class="pt-thumbs" id="pfThumbs"></div>
+        <div class="field"><label>이름 *</label><input type="text" id="pfName" value="${esc(PF.name)}" placeholder="본인이 아는 대로 입력" autocomplete="off"><div id="pfHint">${patrolHintHtml()}</div></div>
+        <div class="field"><label>공정 *</label><select id="pfProc"><option value="">선택해주세요</option>${PROCESS_OPTIONS.map(p=>`<option value="${p}" ${PF.process===p?'selected':''}>${esc(p)}</option>`).join('')}</select></div>
+        <div class="field"><label>라인/위치 <span style="font-weight:400;color:var(--ink-soft);">(선택, 예: 3라인)</span></label><input type="text" id="pfLoc" value="${esc(PF.location)}"></div>
+        <div class="pt-seg"><button type="button" data-cat="ppe" class="${PF.category==='ppe'?'on':''}">보호구 미착용</button><button type="button" data-cat="behavior" class="${PF.category==='behavior'?'on':''}">위험행동</button></div>
+        <div id="pfChips">${patrolChipsHtml()}</div>
+        <div class="field" id="pfStage" style="margin-top:8px;"></div>
+        <div class="pt-sticky"><button class="btn" id="pfDraft">임시저장</button><button class="btn btn-primary" id="pfSign">서명받기 ▶</button></div>
+      </div>`);
+    patrolRenderThumbs(); patrolRefreshStage(); bind();
+  };
+  const reChips = ()=>{ document.getElementById('pfChips').innerHTML = patrolChipsHtml(); bindChips(); };
+  const bindChips = ()=>{
+    document.querySelectorAll('#pfChips .pt-chip').forEach(b=> b.addEventListener('click', ()=>{
+      const k = b.dataset.k;
+      if(k==='__other'){ PF.otherOn = !PF.otherOn; reChips(); return; }
+      PF.items.has(k) ? PF.items.delete(k) : PF.items.add(k); b.classList.toggle('on');
+    }));
+    const o = document.getElementById('pfOther'); if(o) o.addEventListener('input', ()=>{ PF.otherText = o.value; });
+  };
+  const bind = ()=>{
+    const nm = document.getElementById('pfName');
+    nm.addEventListener('input', ()=>{ PF.name = nm.value; PF.linkKey=''; document.getElementById('pfHint').innerHTML = patrolHintHtml(); bindLinks(); patrolRefreshStage(); });
+    document.getElementById('pfProc').addEventListener('change', e=>{ PF.process = e.target.value; PF.linkKey=''; reChips(); document.getElementById('pfHint').innerHTML = patrolHintHtml(); bindLinks(); patrolRefreshStage(); });
+    document.getElementById('pfLoc').addEventListener('input', e=>{ PF.location = e.target.value; });
+    document.querySelectorAll('.pt-seg button').forEach(b=> b.addEventListener('click', ()=>{
+      PF.category = b.dataset.cat; PF.items = new Set(); PF.otherOn=false; PF.otherText='';
+      document.querySelectorAll('.pt-seg button').forEach(x=> x.classList.toggle('on', x===b)); reChips(); patrolRefreshStage();
+    }));
+    bindChips(); bindLinks();
+    document.getElementById('pfDraft').addEventListener('click', ()=> patrolSaveForm('draft'));
+    document.getElementById('pfSign').addEventListener('click', ()=> patrolSaveForm('sign'));
+  };
+  const bindLinks = ()=>{
+    document.querySelectorAll('#pfHint [data-link]').forEach(b=> b.addEventListener('click', ()=>{ PF.linkKey = b.dataset.link; document.getElementById('pfHint').innerHTML = patrolHintHtml(); bindLinks(); patrolRefreshStage(); toast('같은 사람으로 연결했습니다'); }));
+  };
+  render();
+  if(firstFile) patrolAddPhoto(id, firstFile);
+}
+async function patrolSaveForm(mode){
+  if(!PF) return;
+  const wantSign = mode==='sign';
+  const name = PF.name.trim();
+  if(wantSign){
+    if(!name){ toast('이름을 입력해주세요'); return; }
+    if(!PF.process){ toast('공정을 선택해주세요'); return; }
+    if(!PF.items.size && !(PF.otherOn && PF.otherText.trim())){ toast(PF.category==='ppe'?'미착용한 보호구를 선택해주세요':'위험행동을 선택해주세요'); return; }
+  }
+  if(PF.pending.length){ toast('사진을 올리는 중입니다…'); try{ await Promise.all(PF.pending); }catch(e){} }
+  const c = patrolStageCalc(); const stage = PF.stageManual ? PF.stage : c.auto;
+  const data = {
+    name, nameKey: patrolNameKey(name), process: PF.process, location: PF.location.trim(), category: PF.category,
+    items: Array.from(PF.items), otherText: PF.otherOn ? PF.otherText.trim() : '', photos: PF.photos.map(x=>x.url).filter(Boolean),
+    personKey: c.key, stage, stageManual: PF.stageManual, status: wantSign ? 'pending' : 'draft', updatedAt: Date.now(),
+  };
+  try{
+    await DataStore.update(PATHS.patrol, PF.id, data);
+    if(PF.location.trim()) { try{ localStorage.setItem('pt_last_loc', PF.location.trim()); }catch(e){} }
+    const id = PF.id; PF = null; closeModal();
+    if(wantSign){ patrolOpenWorker(id); } else { toast('임시저장했습니다 (입력 대기)'); renderPatrol(); }
+  }catch(e){ /* DataStore가 실패 메시지를 이미 표시 */ }
+}
+
+/* ============================================================
+   근로자 서명 화면 (폰 건네기) — 언어는 이 화면에서만 바뀌고, 선택한 언어는 기록에 저장
+============================================================= */
+function patrolOpenWorker(id){
+  const rec0 = (DataStore.get(PATHS.patrol)||{})[id]; if(!rec0) return;
+  let li = 0; // 언어 index
+  const old = document.getElementById('patrolWorker'); if(old) old.remove();
+  const ov = document.createElement('div'); ov.id = 'patrolWorker'; document.body.appendChild(ov);
+  document.body.style.overflow = 'hidden';
+  const close = ()=>{ ov.remove(); document.body.style.overflow=''; renderPatrol(); };
+  let drawn = false, ctx = null, canvas = null;
+  const render = ()=>{
+    const r = Object.assign({id}, (DataStore.get(PATHS.patrol)||{})[id]||rec0);
+    const photos = patrolPhotos(r);
+    const catL = PATROL_CAT_L[r.category||'ppe'][li];
+    const foundText = (Array.isArray(r.items)?r.items:Object.values(r.items||{})).map(k=>'• '+patrolItemLabel(k,li)).join('\n') + (r.otherText ? `\n• ${PATROL_OTHER_L[li]}: ${r.otherText}` : '');
+    ov.innerHTML = `<div class="wrap">
+      <div class="langs">${PATROL_LANGS.map((l,i)=>`<button type="button" data-li="${i}" class="${i===li?'on':''}">${l[1]}<small>${l[2]}</small></button>`).join('')}</div>
+      <h2>${esc(pu('title',li))}</h2>
+      <div class="row"><b>${esc(pu('when',li))}</b><span>${esc(patrolFmt(r.datetime))}</span></div>
+      <div class="row"><b>${esc(pu('proc',li))}</b><span>${esc(r.process||'')}</span></div>
+      ${r.location?`<div class="row"><b>${esc(pu('loc',li))}</b><span>${esc(r.location)}</span></div>`:''}
+      <div class="found"><div style="font-size:13px;color:#B54708;margin-bottom:4px;">${esc(pu('found',li))} — ${esc(catL)}</div><div style="white-space:pre-wrap;">${esc(foundText)}</div></div>
+      ${photos.length?`<div style="font-size:13px;font-weight:700;color:var(--ink-soft);">${esc(pu('photos',li))}</div><div class="pimgs">${photos.map(u=>`<img src="${u}">`).join('')}</div>`:''}
+      <div class="body">${esc(pu('body',li))}</div>
+      <div class="row" style="border:none;"><b>${esc(pu('nameLbl',li))}</b><span style="font-weight:800;font-size:17px;">${esc(r.name||'')}</span></div>
+      <div style="font-size:14px;font-weight:700;margin:6px 0;">${esc(pu('signHere',li))}</div>
+      <canvas id="pwCanvas"></canvas>
+      <div style="display:flex;gap:10px;margin-top:10px;">
+        <button class="btn" id="pwClear" style="flex:0 0 28%;padding:15px 4px;">${esc(pu('clear',li))}</button>
+        <button class="btn btn-primary" id="pwDone" style="flex:1;padding:15px 4px;font-size:17px;font-weight:800;">${esc(pu('done',li))}</button>
+      </div>
+      <div style="font-size:13px;margin-top:14px;">${esc(pu('pLine',li))}</div>
+      <details><summary>${esc(pu('pMore',li))}</summary>
+        <div style="line-height:1.7;margin-top:6px;">
+          <b>${esc(pu('pPurpose',li))}</b>: ${esc(pu('pPurposeV',li))}<br><b>${esc(pu('pItems',li))}</b>: ${esc(pu('pItemsV',li))}<br>
+          <b>${esc(pu('pKeep',li))}</b>: ${esc(pu('pKeepV',li))}<br><b>${esc(pu('pWho',li))}</b>: ${esc(pu('pWhoV',li))}<br><b>${esc(pu('pAsk',li))}</b>: ${esc(pu('pAskV',li))}
+        </div></details>
+      <div style="font-size:12.5px;color:var(--ink-soft);">${esc(pu('keep',li))}</div>
+      <div class="foot">
+        <button class="btn btn-sm" id="pwBack">← 순찰자 화면으로 (서명 안 함)</button>
+        <button class="btn btn-sm" id="pwRefuse">서명 거부 (순찰자용)</button>
+      </div></div>`;
+    ov.scrollTop = 0; setupPad();
+    ov.querySelectorAll('.langs button').forEach(b=> b.addEventListener('click', ()=>{ li = +b.dataset.li; render(); }));
+    ov.querySelector('#pwBack').addEventListener('click', close);
+    ov.querySelector('#pwRefuse').addEventListener('click', refuse);
+    ov.querySelector('#pwClear').addEventListener('click', ()=>{ drawn = false; setupPad(); });
+    ov.querySelector('#pwDone').addEventListener('click', async ()=>{
+      if(!drawn){ toast(pu('need',li)); return; }
+      const dataUrl = canvas.toDataURL('image/png');
+      try{
+        await DataStore.update(PATHS.patrol, id, { status:'signed', sigImg:dataUrl, lang:PATROL_LANGS[li][0], signedAt:Date.now() });
+        ov.innerHTML = `<div class="wrap" style="text-align:center;padding-top:90px;"><div style="font-size:56px;">✅</div><h2>${esc(pu('thanks',li))}</h2><p style="color:var(--ink-soft);margin:14px 0 24px;">${esc(pu('giveBack',li))}</p><button class="btn btn-primary" id="pwOut" style="padding:14px 28px;">OK</button></div>`;
+        ov.querySelector('#pwOut').addEventListener('click', close);
+      }catch(e){}
+    });
+  };
+  function setupPad(){
+    canvas = ov.querySelector('#pwCanvas'); if(!canvas) return; drawn = false;
+    requestAnimationFrame(()=>{
+      const rc = canvas.getBoundingClientRect(); const dpr = 2;
+      canvas.width = Math.max(rc.width,200)*dpr; canvas.height = Math.max(rc.height,80)*dpr;
+      ctx = canvas.getContext('2d'); ctx.scale(dpr,dpr); ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin='round'; ctx.strokeStyle = '#14192B';
+    });
+    let down = false;
+    const pos = e=>{ const rc = canvas.getBoundingClientRect(); return {x:e.clientX-rc.left, y:e.clientY-rc.top}; };
+    canvas.onpointerdown = e=>{ down = true; drawn = true; canvas.setPointerCapture(e.pointerId); const p = pos(e); ctx.beginPath(); ctx.moveTo(p.x,p.y); ctx.lineTo(p.x+0.1,p.y+0.1); ctx.stroke(); e.preventDefault(); };
+    canvas.onpointermove = e=>{ if(!down) return; const p = pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); e.preventDefault(); };
+    canvas.onpointerup = canvas.onpointercancel = ()=>{ down = false; };
+  }
+  function refuse(){
+    ov.innerHTML = `<div class="wrap">
+      <h2>서명 거부 처리 (순찰자용)</h2>
+      <div class="found" style="font-size:14.5px;font-weight:600;">근로자에게 먼저 안내해 주세요:<br>"서명은 처벌에 동의한다는 뜻이 아니라, 오늘 확인된 내용을 안내받았음을 확인하는 절차입니다. 서명하지 않아도 오늘 확인된 내용은 기록으로 남습니다."</div>
+      <div class="field"><label>거부 사유 *</label>
+        <select id="rfReason"><option value="">선택해주세요</option><option>내용에 동의하지 않음</option><option>서명을 원하지 않음</option><option>기타</option></select></div>
+      <div class="field"><label><input type="checkbox" id="rfInformed"> 내용을 구두로 안내했음 *</label></div>
+      <div class="field"><label>입회자 이름 (선택)</label><input type="text" id="rfWitness"></div>
+      <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn" id="rfCancel" style="flex:1;padding:14px;">돌아가기</button><button class="btn btn-primary" id="rfSave" style="flex:1;padding:14px;">서명 거부로 저장</button></div></div>`;
+    ov.querySelector('#rfCancel').addEventListener('click', render);
+    ov.querySelector('#rfSave').addEventListener('click', async ()=>{
+      const reason = ov.querySelector('#rfReason').value, informed = ov.querySelector('#rfInformed').checked, witness = ov.querySelector('#rfWitness').value.trim();
+      if(!reason){ toast('거부 사유를 선택해주세요'); return; }
+      if(!informed){ toast('구두 안내 여부에 체크해주세요'); return; }
+      try{ await DataStore.update(PATHS.patrol, id, { status:'refused', refusal:{reason, informed:true, witness}, lang:PATROL_LANGS[li][0], signedAt:Date.now() }); toast('서명 거부로 저장했습니다'); close(); }catch(e){}
+    });
+  }
+  render();
+}
+
+/* ============================================================
+   상세 · 개인별 이력 · 엑셀 · 설정 · 위험요인 바로 등록
+============================================================= */
+function patrolDetail(id){
+  const raw = (DataStore.get(PATHS.patrol)||{})[id]; if(!raw) return;
+  const r = Object.assign({id}, raw); const photos = patrolPhotos(r);
+  const isAdmin = State.mode==='admin';
+  const canResume = r.status==='draft' || r.status==='pending';
+  showModal(`
+    <div class="modal-head"><h3>${esc(r.name||'(이름 미입력)')} <span style="font-weight:500;font-size:13px;color:var(--ink-soft);">${esc(r.process||'')}</span></h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div style="margin-bottom:8px;">${patrolStatusBadge(r)}${patrolStageBadge(r)}</div>
+      <div style="font-size:13.5px;line-height:1.8;">
+        <b>일시</b> ${esc(patrolFmt(r.datetime))}${r.location?` · <b>위치</b> ${esc(r.location)}`:''}<br>
+        <b>유형</b> ${esc(PATROL_CAT_L[r.category||'ppe'][0])}<br>
+        <b>내용</b> ${esc(patrolItemsText(r)||'-')}<br>
+        ${r.lang?`<b>확인 언어</b> ${esc((PATROL_LANGS.find(l=>l[0]===r.lang)||[])[2]||r.lang)}<br>`:''}
+        ${r.signedAt?`<b>${r.status==='refused'?'거부':'서명'} 일시</b> ${esc(patrolFmtTs(r.signedAt))}<br>`:''}
+        ${r.refusal?`<b>거부 사유</b> ${esc(r.refusal.reason)} · 구두 안내함${r.refusal.witness?` · 입회자 ${esc(r.refusal.witness)}`:''}<br>`:''}
+        <b>기록자</b> ${esc(r.createdBy||'-')}
+      </div>
+      ${photos.length?`<div class="pt-thumbs" style="margin-top:10px;">${photos.map(u=>`<a class="th" href="${u}" target="_blank"><img src="${u}"></a>`).join('')}</div>`:''}
+      ${r.sigImg?`<div style="margin-top:8px;"><div style="font-size:12.5px;color:var(--ink-soft);">서명</div><img src="${r.sigImg}" style="max-width:260px;border:1px solid var(--line);border-radius:8px;background:#fff;"></div>`:''}
+      <div class="field" style="margin-top:12px;"><label>차수 변경</label>
+        <select id="pdStage">${[1,2,3].map(n=>`<option value="${n}" ${(r.stage||1)===n?'selected':''}>${esc(patrolStageLabel(n))}</option>`).join('')}</select></div>
+    </div>
+    <div class="modal-foot">
+      ${isAdmin?'<button class="btn" id="pdDel" style="margin-right:auto;color:#B42318;">삭제</button>':''}
+      <button class="btn" id="pdPerson">이 사람 이력</button>
+      ${canResume?'<button class="btn btn-primary" id="pdResume">이어서 입력</button>':''}
+      <button class="btn btn-primary" id="pdSaveStage">차수 저장</button>
+    </div>`);
+  document.getElementById('pdPerson').addEventListener('click', ()=>{ closeModal(); patrolPersonModal(patrolPersonKey(r), r.name); });
+  document.getElementById('pdSaveStage').addEventListener('click', async ()=>{ const n = +document.getElementById('pdStage').value; await DataStore.update(PATHS.patrol, id, { stage:n, stageManual:true }); toast('저장했습니다'); closeModal(); renderPatrol(); });
+  const rs = document.getElementById('pdResume'); if(rs) rs.addEventListener('click', ()=>{ closeModal(); patrolOpenForm(id); });
+  const del = document.getElementById('pdDel'); if(del) del.addEventListener('click', async ()=>{
+    if(!confirm('이 기록을 삭제할까요? (휴지통으로 이동합니다)')) return;
+    if(await trashMove('patrol', PATHS.patrol, id)){ toast('휴지통으로 이동했습니다'); closeModal(); renderPatrol(); }
+  });
+}
+function patrolPersonModal(key, name){
+  const list = patrolRecords().filter(r=> r.status!=='draft' && patrolPersonKey(r)===key).sort((a,b)=> patrolMs(b)-patrolMs(a));
+  const win = list.filter(patrolInWindow);
+  showModal(`
+    <div class="modal-head"><h3>${esc(name||'')} 이력</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div style="font-size:13px;margin-bottom:8px;">${esc(list[0]?list[0].process:'')} · 전체 ${list.length}건 · 1년 이내 ${win.length}건</div>
+      <div class="pt-list" style="grid-template-columns:1fr;">${list.map(r=>`
+        <div class="pt-card" data-pid="${r.id}"><div style="font-size:13px;">${esc(patrolFmt(r.datetime))} · ${esc(PATROL_CAT_L[r.category||'ppe'][0])}</div>
+        <div style="font-size:13.5px;margin:4px 0;">${esc(patrolItemsText(r)||'-')}</div><div>${patrolStatusBadge(r)}${patrolStageBadge(r)}</div></div>`).join('') || '<div class="empty">이력이 없습니다</div>'}</div>
+    </div>
+    <div class="modal-foot"><button class="btn" id="ppX">${icon('download',14)} 이 사람 엑셀</button><button class="btn btn-primary" data-close>닫기</button></div>`);
+  document.querySelectorAll('#modalBox .pt-card').forEach(c=> c.addEventListener('click', ()=>{ closeModal(); patrolDetail(c.dataset.pid); }));
+  document.getElementById('ppX').addEventListener('click', ()=> patrolExcel(list, '순찰이력_'+String(name||'').replace(/[\\/:*?"<>|]/g,'')));
+}
+function patrolExcel(list, fname){
+  if(!list.length){ toast('내보낼 기록이 없습니다'); return; }
+  if(typeof XLSX==='undefined'){ toast('엑셀 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인해주세요.'); return; }
+  const head = ['일시','이름','공정','위치','유형','내용','차수','상태','1년 이내','확인 언어','서명/거부 일시','거부 사유','구두 안내','입회자','기록자','사진'];
+  const rows = list.slice().sort((a,b)=> patrolMs(a)-patrolMs(b)).map(r=>[
+    patrolFmt(r.datetime), r.name||'', r.process||'', r.location||'', PATROL_CAT_L[r.category||'ppe'][0], patrolItemsText(r), patrolStageLabel(r.stage||1),
+    ({signed:'서명 완료',refused:'서명 거부',pending:'서명 대기',draft:'입력 대기'})[r.status]||'', patrolInWindow(r)?'예':'아니오',
+    ((PATROL_LANGS.find(l=>l[0]===r.lang)||[])[2])||'', r.signedAt?patrolFmtTs(r.signedAt):'', r.refusal?r.refusal.reason:'', r.refusal?'예':'', r.refusal?(r.refusal.witness||''):'', r.createdBy||'', patrolPhotos(r).join('\n')
+  ]);
+  const ws = XLSX.utils.aoa_to_sheet([head].concat(rows));
+  ws['!cols'] = [16,10,10,10,12,40,22,10,8,10,16,16,8,10,10,40].map(w=>({wch:w}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '순찰이력');
+  XLSX.writeFile(wb, `${fname}_${todayStr()}.xlsx`);
+}
+function patrolSettingsModal(){
+  const L = patrolStageLabels();
+  showModal(`
+    <div class="modal-head"><h3>차수 이름</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <p class="hint">취업규칙의 징계 종류 이름과 맞게 바꿀 수 있습니다. 근로자 서명 화면에는 보이지 않습니다.</p>
+      ${[0,1,2].map(i=>`<div class="field"><label>${i+1}차</label><input type="text" id="ps${i}" value="${esc(L[i])}"></div>`).join('')}
+      <p class="hint">누적 기준: 같은 사람 · 같은 큰분류(보호구 미착용 / 위험행동) · 건별 1년 · 보관 3년(자동 삭제)</p>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="psSave">저장</button></div>`);
+  document.getElementById('psSave').addEventListener('click', async ()=>{
+    const arr = [0,1,2].map(i=> document.getElementById('ps'+i).value.trim() || PATROL_STAGE_DEFAULT[i]);
+    await DataStore.update(PATHS.patrolSettings, 'main', { stageLabels: arr }); toast('저장했습니다'); closeModal(); renderPatrol();
+  });
+}
+// 위험요인 발견 → 정기 위험성평가에 빈 양식으로 자동 등록 (점수·대책·개선후는 나중에 정기 화면에서)
+function patrolHazardModal(){
+  showModal(`
+    <div class="modal-head"><h3>위험요인 발견</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      <div class="field"><label>사진</label>${photoFieldHtml('ph_photo','', '')}</div>
+      <div class="field"><label>공정 *</label><select id="ph_proc"><option value="">선택해주세요</option>${PROCESS_OPTIONS.map(p=>`<option value="${p}">${esc(p)}</option>`).join('')}</select></div>
+      <div class="field"><label>위험요인(내용) *</label><textarea id="ph_text" rows="3" placeholder="어떤 위험이 있는지 간단히"></textarea></div>
+      <p class="hint">저장하면 위험성평가(정기)에 접수완료 상태로 등록됩니다. 평가 점수와 개선 대책은 이후 위험성평가 화면에서 입력하세요.</p>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="phSave">등록</button></div>`);
+  bindPhotoField('ph_photo','risk-photos');
+  document.getElementById('phSave').addEventListener('click', async ()=>{
+    const proc = document.getElementById('ph_proc').value, text = document.getElementById('ph_text').value.trim();
+    if(!proc || !text){ toast('공정과 위험요인을 입력해주세요'); return; }
+    const pin = document.getElementById('ph_photo'); const photo = pin.dataset.uploadedUrl || '';
+    try{
+      await DataStore.push(PATHS.risks, { process:proc, task:'', hazard:text, assignee: (typeof rkProcMgr==='function'?rkProcMgr(proc):''), riskType:'', frequency:'', severity:'', measures:'', status:'접수완료', photoBefore:photo, createdAt:Date.now() });
+      toast('위험성평가(정기)에 등록했습니다'); closeModal();
+    }catch(e){}
+  });
+}
+
 function boot(){
   const d = new Date();
   document.getElementById('todayChip').textContent =
