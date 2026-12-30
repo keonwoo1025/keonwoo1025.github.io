@@ -9228,6 +9228,35 @@ function tbmHeadcountOn(dateStr, process, shift){
   const v = DataStore.get(PATHS.tbmHeadcount)[`${dateStr}_${process}_${shift}`];
   return v ? v.count : null;
 }
+// 부서 계정이 TBM 관리자 화면에서 보는 공정 (마스터·안전환경부는 전체, 근로자 화면은 영향 없음)
+const TBM_DEPT_PROCS = {
+  '안전환경부': ['집진기'],
+  '관리부': ['환경정리','생산관리'],
+  '품질관리부': ['공정품질','스펙트로','UVT','실험실','개발'],
+};
+function tbmDeptProcs(dept){
+  if(TBM_DEPT_PROCS[dept]) return TBM_DEPT_PROCS[dept].filter(p=>PROCESS_OPTIONS.includes(p));
+  if(dept==='생산부'){
+    const other = new Set([].concat(...Object.values(TBM_DEPT_PROCS)));
+    return PROCESS_OPTIONS.filter(p=>!other.has(p));
+  }
+  return PROCESS_OPTIONS.slice();
+}
+// 지금 로그인 상태에서 보여줄 공정 목록 (부서 계정만 제한)
+function tbmVisibleProcs(){
+  if(State.mode==='dept' && State.dept && !isSafetyDept()) return tbmDeptProcs(State.dept);
+  return PROCESS_OPTIONS.slice();
+}
+function tbmProcsRestricted(){
+  return State.mode==='dept' && !!State.dept && !isSafetyDept();
+}
+// 관리자만 지난 날짜를 골라 볼 수 있음 (근로자 화면은 항상 오늘)
+function tbmViewDate(){
+  const isManager = State.mode==='admin' || State.mode==='dept';
+  const d = State.tbmDate;
+  if(isManager && d && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= todayStr()) return d;
+  return todayStr();
+}
 function tbmFinalizeOn(dateStr, process, shift){
   return DataStore.get(PATHS.tbmFinalize)[`${dateStr}_${process}_${shift}`] || null;
 }
@@ -9257,6 +9286,7 @@ function renderTbm(){
       ${isManager ? `
       <div class="tabs" id="tbmTabs">
         <button class="tab ${tab==='main'?'active':''}" data-tbmtab="main">${t('tbm_tab_main')}</button>
+        <button class="tab ${tab==='bulk'?'active':''}" data-tbmtab="bulk">일괄 확인</button>
         <button class="tab ${tab==='admin'?'active':''}" data-tbmtab="admin">${t('tbm_tab_admin')}</button>
         ${isAdmin ? `<button class="tab ${tab==='stats'?'active':''}" data-tbmtab="stats">${t('tbm_tab_stats')}</button>` : ''}
       </div>` : ''}
@@ -9273,6 +9303,9 @@ function renderTbm(){
   if(isAdmin && tab==='stats'){
     body.innerHTML = tbmStatsTabHtml();
     bindTbmStatsTabEvents();
+  }else if(isManager && tab==='bulk'){
+    body.innerHTML = tbmBulkTabHtml();
+    bindTbmBulkTabEvents();
   }else if(isManager && tab==='admin'){
     body.innerHTML = tbmAdminTabHtml(isAdmin);
     bindTbmAdminTabEvents(isAdmin);
@@ -9374,12 +9407,16 @@ function tbmMainTabHtml({ preview }){
   const isAdmin = State.mode==='admin';
   const isManager = isAdmin || State.mode==='dept';
   const today = todayStr();
-  const selectedProcess = State.tbmProcess || '';
+  const viewDate = preview ? today : tbmViewDate();
+  const isPastView = viewDate !== today;
+  const procList = (isManager && !preview) ? tbmVisibleProcs() : PROCESS_OPTIONS;
+  let selectedProcess = State.tbmProcess || '';
+  if(selectedProcess && !procList.includes(selectedProcess)) selectedProcess = '';
   const selectedShift = State.tbmShift || '';
   const deadline = tbmDeadline(selectedShift);
   const pastDeadline = tbmIsPastDeadline(selectedShift);
   const beforeStart = tbmBeforeStart(selectedShift);
-  const content = tbmTodayContent();
+  const content = tbmContentForDate(viewDate);
   const testMode = isAdmin && State.tbmTestMode;
 
   const weekStart = tbmThisWeekStart();
@@ -9391,9 +9428,9 @@ function tbmMainTabHtml({ preview }){
     .sort((a,b)=> (b.createdAt||0)-(a.createdAt||0));
 
   const ready = selectedProcess && selectedShift;
-  const records = ready ? tbmRecordsOn(today, selectedProcess, selectedShift, testMode).sort((a,b)=> (a.timestamp||0)-(b.timestamp||0)) : [];
-  const headcount = ready ? tbmHeadcountOn(today, selectedProcess, selectedShift) : null;
-  const finalized = ready ? tbmFinalizeOn(today, selectedProcess, selectedShift) : null;
+  const records = ready ? tbmRecordsOn(viewDate, selectedProcess, selectedShift, testMode).sort((a,b)=> (a.timestamp||0)-(b.timestamp||0)) : [];
+  const headcount = ready ? tbmHeadcountOn(viewDate, selectedProcess, selectedShift) : null;
+  const finalized = ready ? tbmFinalizeOn(viewDate, selectedProcess, selectedShift) : null;
   const progressHtml = headcount ? `
     <div style="margin:10px 0;">
       <div style="display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-soft);margin-bottom:4px;">
@@ -9415,7 +9452,7 @@ function tbmMainTabHtml({ preview }){
           <span class="tbm-form-label">${t('th_process')}</span>
           <select id="tbmProcessSelect" ${preview?'disabled':''}>
             <option value="">${t('opt_select_please')}</option>
-            ${PROCESS_OPTIONS.map(p=>`<option value="${p}" ${selectedProcess===p?'selected':''}>${esc(p)}</option>`).join('')}
+            ${procList.map(p=>`<option value="${p}" ${selectedProcess===p?'selected':''}>${esc(p)}</option>`).join('')}
           </select>
         </div>
         <div class="tbm-form-cell">
@@ -9427,7 +9464,7 @@ function tbmMainTabHtml({ preview }){
         </div>
         <div class="tbm-form-cell">
           <span class="tbm-form-label">${t('th_date')}</span>
-          <span class="mono">${today}</span>
+          ${(isManager && !preview) ? `<span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;"><input type="date" id="tbmDateInput" value="${viewDate}" max="${today}" style="width:auto;">${isPastView ? `<button class="btn btn-sm" id="tbmDateTodayBtn">오늘</button>` : ''}</span>` : `<span class="mono">${today}</span>`}
         </div>
       </div>
       <div class="tbm-form-section">
@@ -9464,6 +9501,8 @@ function tbmMainTabHtml({ preview }){
       <div class="card" style="padding:18px;margin-bottom:14px;">
         ${preview ? `
           <p class="hint">${t('tbm_preview_cant_sign')}</p>
+        ` : isPastView ? `
+          <div class="empty" style="padding:14px 0;">지난 날짜에는 근로자 서명을 받을 수 없습니다. 관리자 확인(서명)만 가능합니다.</div>
         ` : pastDeadline ? `
           <div class="empty" style="padding:14px 0;">
             <span class="big">${icon('siren',20)}</span>
@@ -9558,7 +9597,8 @@ function tbmFinalizeSectionHtml(finalized, isManager, preview, records, headcoun
   `;
 }
 
-function tbmOpenHeadcountPromptModal(process, shift){
+function tbmOpenHeadcountPromptModal(process, shift, dateStr){
+  dateStr = dateStr || todayStr();
   showModal(`
     <div class="modal-head"><h3>📋 ${t('tbm_headcount_prompt_title')}</h3><button class="x-btn" data-close>✕</button></div>
     <div class="modal-body">
@@ -9571,23 +9611,24 @@ function tbmOpenHeadcountPromptModal(process, shift){
     const count = Number(document.getElementById('tbmHcPromptInput').value);
     if(!count || count<1){ toast(t('toast_fill_required')); return; }
     try{
-      await DataStore.update(PATHS.tbmHeadcount, `${todayStr()}_${process}_${shift}`, { count });
+      await DataStore.update(PATHS.tbmHeadcount, `${dateStr}_${process}_${shift}`, { count });
       closeModal();
-      const signedCount = tbmRecordsOn(todayStr(), process, shift, State.mode==='admin' && State.tbmTestMode).length;
+      const signedCount = tbmRecordsOn(dateStr, process, shift, State.mode==='admin' && State.tbmTestMode).length;
       if(signedCount < count){
         toast(t('tbm_finalize_not_enough').replace('{n}', signedCount).replace('{total}', count));
         renderTbm();
       }else{
         renderTbm();
-        tbmOpenFinalizeModal(process, shift);
+        tbmOpenFinalizeModal(process, shift, undefined, dateStr);
       }
     }catch(e){ /* DataStore가 실패 메시지를 이미 보여줌 */ }
   });
 }
 
-function tbmOpenFinalizeModal(process, shift, existing){
+function tbmOpenFinalizeModal(process, shift, existing, dateStr){
+  dateStr = dateStr || todayStr();
   showModal(`
-    <div class="modal-head"><h3>✅ ${t('tbm_finalize_title')} — ${esc(process)}(${esc(shift)})</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-head"><h3>✅ ${t('tbm_finalize_title')} — ${esc(process)}(${esc(shift)})${dateStr!==todayStr()?` · ${dateStr}`:''}</h3><button class="x-btn" data-close>✕</button></div>
     <div class="modal-body">
       <div id="tbmChecklist">
         ${TBM_CHECKLIST_STEPS.map((step,i)=>{
@@ -9619,9 +9660,9 @@ function tbmOpenFinalizeModal(process, shift, existing){
       return { step, status, note };
     });
     closeModal();
-    openSignaturePad(`${process}(${shift}) · ${t('tbm_finalize_title')} · ${managerName}`, async (dataUrl)=>{
+    openSignaturePad(`${process}(${shift})${dateStr!==todayStr()?' '+dateStr:''} · ${t('tbm_finalize_title')} · ${managerName}`, async (dataUrl)=>{
       try{
-        await DataStore.update(PATHS.tbmFinalize, `${todayStr()}_${process}_${shift}`, {
+        await DataStore.update(PATHS.tbmFinalize, `${dateStr}_${process}_${shift}`, {
           checklist, managerName, signature: dataUrl, timestamp: Date.now(),
         });
         toast(t('tbm_finalize_success'));
@@ -9634,6 +9675,10 @@ function tbmOpenFinalizeModal(process, shift, existing){
 function bindTbmMainTabEvents(){
   const selP = document.getElementById('tbmProcessSelect');
   if(selP){ selP.addEventListener('change', (e)=>{ State.tbmProcess = e.target.value; renderTbm(); }); }
+  const dateIn = document.getElementById('tbmDateInput');
+  if(dateIn){ dateIn.addEventListener('change', ()=>{ const v = dateIn.value; State.tbmDate = (v && v < todayStr()) ? v : null; renderTbm(); }); }
+  const dateTodayBtn = document.getElementById('tbmDateTodayBtn');
+  if(dateTodayBtn){ dateTodayBtn.addEventListener('click', ()=>{ State.tbmDate = null; renderTbm(); }); }
   const selS = document.getElementById('tbmShiftSelect');
   if(selS){ selS.addEventListener('change', (e)=>{ State.tbmShift = e.target.value; renderTbm(); }); }
 
@@ -9669,11 +9714,12 @@ function bindTbmMainTabEvents(){
   if(finalizeOpenBtn){
     const process = State.tbmProcess, shift = State.tbmShift;
     finalizeOpenBtn.addEventListener('click', ()=>{
-      const hc = tbmHeadcountOn(todayStr(), process, shift);
+      const vd = tbmViewDate();
+      const hc = tbmHeadcountOn(vd, process, shift);
       if(hc == null){
-        tbmOpenHeadcountPromptModal(process, shift);
+        tbmOpenHeadcountPromptModal(process, shift, vd);
       }else{
-        tbmOpenFinalizeModal(process, shift);
+        tbmOpenFinalizeModal(process, shift, undefined, vd);
       }
     });
   }
@@ -9681,8 +9727,9 @@ function bindTbmMainTabEvents(){
   if(finalizeEditBtn){
     const process = State.tbmProcess, shift = State.tbmShift;
     finalizeEditBtn.addEventListener('click', ()=>{
-      const existing = tbmFinalizeOn(todayStr(), process, shift);
-      tbmOpenFinalizeModal(process, shift, existing);
+      const vd = tbmViewDate();
+      const existing = tbmFinalizeOn(vd, process, shift);
+      tbmOpenFinalizeModal(process, shift, existing, vd);
     });
   }
   const finalizeDelBtn = document.getElementById('tbmFinalizeDelBtn');
@@ -9690,7 +9737,7 @@ function bindTbmMainTabEvents(){
     const process = State.tbmProcess, shift = State.tbmShift;
     finalizeDelBtn.addEventListener('click', async ()=>{
       if(confirm(t('confirm_delete'))){
-        await DataStore.remove(PATHS.tbmFinalize, `${todayStr()}_${process}_${shift}`);
+        await DataStore.remove(PATHS.tbmFinalize, `${tbmViewDate()}_${process}_${shift}`);
         toast(t('toast_deleted'));
         renderTbm();
       }
@@ -9740,6 +9787,179 @@ function bindTbmMainTabEvents(){
       State.tbmEditingCommentId = null;
       toast(t('toast_updated_generic'));
       renderTbm();
+    });
+  });
+}
+
+
+/* ---- 일괄 확인 탭 (관리자 전용): 여러 공정을 한 화면에서 보고 한 번에 서명 ---- */
+function tbmBulkState(){
+  if(!State.tbmBulk) State.tbmBulk = { date: todayStr(), shift: '주간', sel: {}, hc: {}, onlyMine: false };
+  if(State.tbmBulk.date > todayStr()) State.tbmBulk.date = todayStr();
+  return State.tbmBulk;
+}
+function tbmMyProcs(){
+  try{ return (JSON.parse(localStorage.getItem('tbm_my_procs')||'[]')||[]).filter(p=>PROCESS_OPTIONS.includes(p)); }catch(e){ return []; }
+}
+function tbmBulkRows(){
+  const B = tbmBulkState();
+  const incTest = State.mode==='admin' && State.tbmTestMode;
+  const mine = tbmMyProcs();
+  let procs = tbmVisibleProcs();
+  if(!tbmProcsRestricted() && B.onlyMine && mine.length) procs = procs.filter(p=>mine.includes(p));
+  return procs.map(p=>{
+    const n = tbmRecordsOn(B.date, p, B.shift, incTest).length;
+    const stored = tbmHeadcountOn(B.date, p, B.shift);
+    const fin = tbmFinalizeOn(B.date, p, B.shift);
+    const hc = (B.hc[p]!=null && B.hc[p]!=='') ? Number(B.hc[p]) : (stored!=null ? stored : n);
+    const selectable = !fin && n>0 && hc>=1 && n>=hc;
+    return { p, n, stored, fin, hc, selectable };
+  });
+}
+function tbmBulkTabHtml(){
+  const B = tbmBulkState();
+  const rows = tbmBulkRows();
+  const mine = tbmMyProcs();
+  const selCount = rows.filter(r=>B.sel[r.p] && r.selectable).length;
+  const todayS = todayStr();
+  const yest = (()=>{ const d=new Date(); d.setDate(d.getDate()-1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; })();
+  return `
+    <div class="card" style="padding:14px 16px;margin-bottom:12px;">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input type="date" id="tbmBulkDate" value="${B.date}" max="${todayS}" style="width:auto;">
+        <button class="btn btn-sm ${B.date===todayS?'btn-primary':''}" data-bulkday="${todayS}">오늘</button>
+        <button class="btn btn-sm ${B.date===yest?'btn-primary':''}" data-bulkday="${yest}">어제</button>
+        <span style="width:8px;"></span>
+        <button class="btn btn-sm ${B.shift==='주간'?'btn-primary':''}" data-bulkshift="주간">주간</button>
+        <button class="btn btn-sm ${B.shift==='야간'?'btn-primary':''}" data-bulkshift="야간">야간</button>
+      </div>
+      ${tbmProcsRestricted() ? `<div style="margin-top:10px;font-size:12.5px;color:var(--ink-soft);">${esc(State.dept)} 공정만 표시됩니다.</div>` : `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;"><input type="checkbox" id="tbmBulkMine" ${B.onlyMine?'checked':''} style="width:16px;height:16px;flex:none;"> 내 공정만 보기${mine.length?` (${mine.length})`:''}</label>
+        <button class="btn btn-sm" id="tbmBulkMineSet">내 공정 설정</button>
+      </div>`}
+    </div>
+    <div class="card" style="padding:6px 14px;margin-bottom:12px;">
+      ${rows.length ? rows.map(r=>{
+        const short = r.n>0 && r.n < r.hc;
+        let status;
+        if(r.fin) status = `<span class="badge b-ok">✅ 확인 ${esc(r.fin.managerName||'')} ${fmtTime(r.fin.timestamp)}</span>`;
+        else if(r.n===0) status = `<span class="badge">서명 없음</span>`;
+        else if(short) status = `<span class="badge b-danger">서명 부족 ${r.n}/${r.hc}</span>`;
+        else status = `<span class="badge b-caution">미확인</span>`;
+        return `
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;">
+          <input type="checkbox" data-bulksel="${esc(r.p)}" ${(B.sel[r.p] && r.selectable)?'checked':''} ${r.selectable?'':'disabled'} style="width:20px;height:20px;flex:none;">
+          <div style="font-weight:700;min-width:64px;">${esc(r.p)}</div>
+          <div style="font-size:12.5px;color:var(--ink-soft);">서명 ${r.n}명 / 인원</div>
+          <input type="number" min="1" data-bulkhc="${esc(r.p)}" value="${r.n>0?r.hc:''}" ${(r.fin||r.n===0)?'disabled':''} style="width:64px;">
+          <div style="margin-left:auto;">${status}</div>
+        </div>`;
+      }).join('') : `<p class="hint" style="padding:12px 0;">표시할 공정이 없습니다.</p>`}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn" id="tbmBulkAll">미확인 전체 선택</button>
+      <button class="btn" id="tbmBulkNone">선택 해제</button>
+      <button class="btn btn-primary" id="tbmBulkGo" ${selCount?'':'disabled'} style="flex:1;min-width:180px;justify-content:center;">선택 ${selCount}건 한 번에 서명</button>
+    </div>
+  `;
+}
+function bindTbmBulkTabEvents(){
+  const B = tbmBulkState();
+  const re = ()=> renderTbm();
+  const d = document.getElementById('tbmBulkDate');
+  if(d) d.addEventListener('change', ()=>{ if(d.value){ B.date = d.value > todayStr() ? todayStr() : d.value; B.sel = {}; B.hc = {}; re(); } });
+  document.querySelectorAll('[data-bulkday]').forEach(b=> b.addEventListener('click', ()=>{ B.date = b.dataset.bulkday; B.sel = {}; B.hc = {}; re(); }));
+  document.querySelectorAll('[data-bulkshift]').forEach(b=> b.addEventListener('click', ()=>{ B.shift = b.dataset.bulkshift; B.sel = {}; B.hc = {}; re(); }));
+  const mineCk = document.getElementById('tbmBulkMine');
+  if(mineCk) mineCk.addEventListener('change', ()=>{ B.onlyMine = mineCk.checked; re(); });
+  const mineSet = document.getElementById('tbmBulkMineSet');
+  if(mineSet) mineSet.addEventListener('click', ()=>{
+    const mine = tbmMyProcs();
+    showModal(`
+      <div class="modal-head"><h3>내 공정 설정</h3><button class="x-btn" data-close>✕</button></div>
+      <div class="modal-body">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          ${PROCESS_OPTIONS.map(p=>`<label style="display:flex;align-items:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;"><input type="checkbox" class="bkMine" value="${esc(p)}" ${mine.includes(p)?'checked':''} style="width:18px;height:18px;flex:none;"> ${esc(p)}</label>`).join('')}
+        </div>
+      </div>
+      <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="bkMineSave">저장</button></div>
+    `);
+    document.getElementById('bkMineSave').addEventListener('click', ()=>{
+      const v = [...document.querySelectorAll('.bkMine:checked')].map(x=>x.value);
+      try{ localStorage.setItem('tbm_my_procs', JSON.stringify(v)); }catch(e){}
+      B.onlyMine = v.length>0; B.sel = {}; closeModal(); re();
+    });
+  });
+  document.querySelectorAll('[data-bulksel]').forEach(c=> c.addEventListener('change', ()=>{ B.sel[c.dataset.bulksel] = c.checked; re(); }));
+  document.querySelectorAll('[data-bulkhc]').forEach(i=> i.addEventListener('change', ()=>{ B.hc[i.dataset.bulkhc] = i.value; re(); }));
+  const all = document.getElementById('tbmBulkAll');
+  if(all) all.addEventListener('click', ()=>{ tbmBulkRows().forEach(r=>{ if(r.selectable) B.sel[r.p] = true; }); re(); });
+  const none = document.getElementById('tbmBulkNone');
+  if(none) none.addEventListener('click', ()=>{ B.sel = {}; re(); });
+  const go = document.getElementById('tbmBulkGo');
+  if(go) go.addEventListener('click', ()=> tbmBulkOpenModal());
+}
+function tbmBulkOpenModal(){
+  const B = tbmBulkState();
+  const chosen = tbmBulkRows().filter(r=>B.sel[r.p] && r.selectable);
+  if(!chosen.length) return;
+  let savedName = ''; try{ savedName = localStorage.getItem('tbm_mgr_name')||''; }catch(e){}
+  showModal(`
+    <div class="modal-head"><h3>일괄 확인 — ${B.date} ${esc(B.shift)}</h3><button class="x-btn" data-close>✕</button></div>
+    <div class="modal-body">
+      ${chosen.map((r,i)=>`
+        <div style="padding:10px;background:var(--paper);border-radius:8px;margin-bottom:8px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div style="font-weight:700;">${esc(r.p)} <span style="font-weight:400;font-size:12.5px;color:var(--ink-soft);">서명 ${r.n}명 / 인원 ${r.hc}명</span></div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;"><input type="checkbox" data-bkbad="${i}" style="width:16px;height:16px;flex:none;"> 불량 항목 있음</label>
+          </div>
+          <div id="bkck${i}" hidden style="margin-top:8px;">
+            ${TBM_CHECKLIST_STEPS.map((step,k)=>`
+              <div style="padding:8px;background:#fff;border-radius:6px;margin-bottom:6px;">
+                <div style="font-size:12.5px;font-weight:600;margin-bottom:4px;">${k+1}. ${esc(step)}</div>
+                <div style="display:flex;gap:14px;margin-bottom:4px;">
+                  <label style="display:flex;align-items:center;gap:4px;font-size:12.5px;"><input type="radio" name="bk_${i}_${k}" value="양호" checked> 양호</label>
+                  <label style="display:flex;align-items:center;gap:4px;font-size:12.5px;"><input type="radio" name="bk_${i}_${k}" value="불량"> 불량</label>
+                </div>
+                <input type="text" id="bknote_${i}_${k}" placeholder="비고" style="width:100%;">
+              </div>`).join('')}
+          </div>
+        </div>`).join('')}
+      <div class="field"><label>관리자 이름 *</label><input type="text" id="bkMgrName" value="${esc(savedName)}"></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn btn-primary" id="bkGo">서명하기 (${chosen.length}건)</button></div>
+  `);
+  document.querySelectorAll('[data-bkbad]').forEach(c=> c.addEventListener('change', ()=>{
+    const box = document.getElementById('bkck'+c.dataset.bkbad); if(box) box.hidden = !c.checked;
+  }));
+  document.getElementById('bkGo').addEventListener('click', ()=>{
+    const managerName = document.getElementById('bkMgrName').value.trim();
+    if(!managerName){ toast(t('toast_fill_required')); return; }
+    try{ localStorage.setItem('tbm_mgr_name', managerName); }catch(e){}
+    const items = chosen.map((r,i)=>{
+      const bad = document.querySelector(`[data-bkbad="${i}"]`).checked;
+      const checklist = TBM_CHECKLIST_STEPS.map((step,k)=>{
+        if(!bad) return { step, status:'양호', note:'' };
+        const status = (document.querySelector(`input[name="bk_${i}_${k}"]:checked`)||{}).value || '양호';
+        return { step, status, note: document.getElementById(`bknote_${i}_${k}`).value.trim() };
+      });
+      return { r, checklist };
+    });
+    const dateS = B.date, shiftS = B.shift;
+    closeModal();
+    openSignaturePad(`${dateS} ${shiftS} · ${items.length}개 공정 · ${managerName}`, async (dataUrl)=>{
+      try{
+        const ts = Date.now();
+        for(const it of items){
+          const key = `${dateS}_${it.r.p}_${shiftS}`;
+          if(it.r.stored !== it.r.hc) await DataStore.update(PATHS.tbmHeadcount, key, { count: it.r.hc });
+          await DataStore.update(PATHS.tbmFinalize, key, { checklist: it.checklist, managerName, signature: dataUrl, timestamp: ts, bulk: true });
+        }
+        B.sel = {}; B.hc = {};
+        toast(`${items.length}개 공정 확인 서명이 저장되었습니다`);
+        renderTbm();
+      }catch(e){ /* DataStore가 실패 메시지를 이미 보여줌 */ }
     });
   });
 }
