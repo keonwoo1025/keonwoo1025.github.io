@@ -794,6 +794,7 @@ body{font-variant-numeric:tabular-nums;}
 .nav-badge-alert{background:var(--danger)!important;color:#fff!important;animation:tbmBlink 1.3s ease-in-out infinite;}
 .tbm-pend-btn{border:none;background:var(--danger);color:#fff;font-weight:700;font-size:11.5px;padding:4px 9px;white-space:nowrap;flex:none;border-radius:20px;cursor:pointer;animation:tbmBlink 1.3s ease-in-out infinite;}
 .tbm-pend-btn[hidden]{display:none;}
+.tbm-pend-btn.warn{background:#D97706;}
 @keyframes tbmBlink{0%,100%{opacity:1}50%{opacity:.4}}
 @media(prefers-reduced-motion:reduce){.nav-badge-alert,.tbm-pend-btn{animation:none;}}
 .tbm-form-title{padding:8px!important;font-size:14px!important;}
@@ -901,6 +902,7 @@ body{font-variant-numeric:tabular-nums;}
       <div class="topbar-right" style="display:flex;align-items:center;gap:10px;">
         <span class="today-chip" id="todayChip"></span>
         <button class="tbm-pend-btn" id="tbmPendBtn" hidden></button>
+        <button class="tbm-pend-btn" id="ptPendBtn" hidden></button>
       </div>
     </div>
 
@@ -2249,6 +2251,7 @@ function icon(name, size=18){ return `<svg viewBox="0 0 24 24" width="${size}" h
 ============================================================= */
 function renderNav(){
   try{ tbmUpdatePendBtn(); }catch(e){}
+  try{ patrolUpdateAlertBtn(); }catch(e){}
   const nav = document.getElementById('navList');
   const items = State.mode==='partner' ? NAV_ITEMS.filter(i=>i.id==='permits')
     : State.mode==='dept' ? NAV_ITEMS.filter(i=> i.id!=='contractors' && i.id!=='trash' && (i.id!=='ppe' || isSafetyDept()) && (i.id!=='patrol' || isSafetyDept()))
@@ -2259,7 +2262,7 @@ function renderNav(){
     const isNew = hasNewItems(item.id);
     return `<button class="nav-item ${State.view===item.id?'active':''}" data-view="${item.id}">
       ${icon(item.icon)}<span>${t(item.labelKey)}</span>${isNew?'<span class="nav-dot" title="새 항목 있음"></span>':''}
-      ${count!=null?`<span class="nav-badge ${item.id==='tbm'?'nav-badge-alert':''}">${count}</span>`:''}
+      ${count!=null?`<span class="nav-badge ${(item.id==='tbm'||item.id==='patrol')?'nav-badge-alert':''}">${count}</span>`:''}
     </button>`;
   };
   // 메뉴를 성격별 3묶음으로 나눠 표시 (외주업체 계정은 메뉴가 하나뿐이라 묶음 제목 없이)
@@ -2322,6 +2325,10 @@ function navBadgeCount(viewId){
   }
   if(viewId==='s5s'){
     const n = s5sAllItems().filter(i=>i.status!=='완료').length;
+    return n>0 ? n : null;
+  }
+  if(viewId==='patrol'){
+    const n = patrolAlertList().length;
     return n>0 ? n : null;
   }
   if(viewId==='tbm'){
@@ -13435,6 +13442,27 @@ function patrolNowLocal(){ const d = new Date(Date.now() - new Date().getTimezon
 function patrolFmtTs(ts){ if(!ts) return ''; const d=new Date(ts); if(isNaN(d)) return ''; const z=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; }
 function patrolFmt(dt){ return String(dt||'').replace('T',' ').slice(0,16); }
 // 차수 = (같은 사람, 같은 큰분류) 이전 건 중 기준일 직전 1년 이내 개수 + 1 (최대 3)
+// 2차 이상에 도달했고 아직 '조치 확인'을 하지 않은 기록 — 마스터·안전환경부에게 깜빡임으로 알림
+let _ptAlertMemo = null;
+function patrolAlertList(){
+  if(!(State.mode==='admin' || isSafetyDept())) return [];
+  const src = DataStore.get(PATHS.patrol);
+  const day = todayStr();
+  if(_ptAlertMemo && _ptAlertMemo.src===src && _ptAlertMemo.day===day) return _ptAlertMemo.out;
+  const out = Object.keys(src||{}).map(k=> Object.assign({id:k}, src[k])).filter(r=> r && (r.status==='signed' || r.status==='refused') && (r.stage||1)>=2 && !r.ack && patrolInWindow(r));
+  _ptAlertMemo = { src, day, out };
+  return out;
+}
+function patrolUpdateAlertBtn(){
+  const b = document.getElementById('ptPendBtn'); if(!b) return;
+  const list = patrolAlertList();
+  b.hidden = list.length===0;
+  if(list.length){
+    const has3 = list.some(r=>(r.stage||1)>=3);
+    b.classList.toggle('warn', !has3);
+    b.textContent = `순찰 조치 ${list.length}건${has3?' · 3차 포함':''}`;
+  }
+}
 function patrolStageFor(personKey, category, dtISO, excludeId){
   const at = new Date(dtISO||patrolNowLocal()).getTime();
   const from = at - PATROL_WINDOW_DAYS*86400000;
@@ -13569,7 +13597,7 @@ async function patrolPurgeOld(){
 /* ============================================================
    목록 화면
 ============================================================= */
-const PatrolView = { q:'', from:'', to:'', cat:'', stage:'' };
+const PatrolView = { q:'', from:'', to:'', cat:'', stage:'', needAck:false };
 const PT_ICON_CAM = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
 const PT_ICON_WARN = '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.2M12 17.2v.1"/></svg>';
 function patrolCardHtml(r){
@@ -13583,6 +13611,10 @@ function patrolCardHtml(r){
     <div class="pt-card-bot"><span>${esc(patrolFmt(r.datetime))}${patrolPhotos(r).length?` · 사진 ${patrolPhotos(r).length}`:''}</span><span>${patrolStageBadge(r)}</span></div>
   </div>`;
 }
+document.addEventListener('click', (e)=>{
+  if(e.target && e.target.id==='ptPendBtn'){ PatrolView.needAck = true; switchView('patrol'); }
+  if(e.target && e.target.id==='tbmPendBtn'){ const g = tbmPendingGroups()[0]; if(g) tbmGoPending(g.date, g.shift); }
+});
 function patrolFilteredDone(){
   let done = patrolRecords().filter(r=> r.status==='signed' || r.status==='refused').sort((a,b)=> patrolMs(b)-patrolMs(a));
   const q = patrolNameKey(PatrolView.q);
@@ -13591,14 +13623,16 @@ function patrolFilteredDone(){
   if(PatrolView.to) done = done.filter(r=> String(r.datetime||'').slice(0,10) <= PatrolView.to);
   if(PatrolView.cat) done = done.filter(r=> (r.category||'ppe')===PatrolView.cat);
   if(PatrolView.stage) done = done.filter(r=> String(r.stage||1)===PatrolView.stage);
+  if(PatrolView.needAck){ const ids = new Set(patrolAlertList().map(r=>r.id)); done = done.filter(r=> ids.has(r.id)); }
   return done;
 }
 // 목록 부분만 다시 그림 — 검색창은 건드리지 않아서 한글 입력(조합 중)이 끊기지 않는다
 function patrolRenderListBox(){
   const box = document.getElementById('ptListBox'); if(!box) return;
   const done = patrolFilteredDone();
-  box.innerHTML = `<div class="pt-count">${done.length}건</div>` + (done.length ? `<div class="pt-list">${done.map(patrolCardHtml).join('')}</div>` : '<div class="empty" style="padding:28px 0;">기록이 없습니다</div>');
+  box.innerHTML = (PatrolView.needAck ? `<div class="pt-count" style="display:flex;align-items:center;gap:8px;color:var(--danger);font-weight:700;">조치 확인 대기만 보는 중 <button class="btn btn-sm" id="ptAllBtn">전체 보기</button></div>` : '') + `<div class="pt-count">${done.length}건</div>` + (done.length ? `<div class="pt-list">${done.map(patrolCardHtml).join('')}</div>` : '<div class="empty" style="padding:28px 0;">기록이 없습니다</div>');
   box.querySelectorAll('.pt-card').forEach(c=> c.addEventListener('click', ()=> patrolDetail(c.dataset.pid)));
+  const all = document.getElementById('ptAllBtn'); if(all) all.addEventListener('click', ()=>{ PatrolView.needAck = false; patrolRenderListBox(); });
 }
 function renderPatrol(){
   const el = document.getElementById('view-patrol'); if(!el) return;
@@ -13765,7 +13799,6 @@ function patrolOpenForm(id, firstFile){
         <div class="field"><label>라인/위치</label><input type="text" id="pfLoc" value="${esc(PF.location)}"></div>
         <div class="pt-seg"><button type="button" data-cat="ppe" class="${PF.category==='ppe'?'on':''}">보호구 미착용</button><button type="button" data-cat="behavior" class="${PF.category==='behavior'?'on':''}">위험행동</button></div>
         <div id="pfChips">${patrolChipsHtml()}</div>
-        <div class="field" id="pfStage" style="margin-top:8px;"></div>
         <div class="pt-sticky"><button class="btn" id="pfDraft">임시저장</button><button class="btn btn-primary" id="pfSign">서명받기 ▶</button></div>
       </div>`);
     patrolRenderThumbs(); patrolRefreshStage(); bind();
@@ -13936,17 +13969,20 @@ function patrolDetail(id){
       </div>
       ${photos.length?`<div class="pt-thumbs" style="margin-top:10px;">${photos.map(u=>`<a class="th" href="${u}" target="_blank"><img src="${u}"></a>`).join('')}</div>`:''}
       ${r.sigImg?`<div style="margin-top:8px;"><div style="font-size:12.5px;color:var(--ink-soft);">서명</div><img src="${r.sigImg}" style="max-width:260px;border:1px solid var(--line);border-radius:8px;background:#fff;"></div>`:''}
-      <div class="field" style="margin-top:12px;"><label>차수 변경</label>
+      ${r.ack ? `<div style="margin-top:8px;font-size:12.5px;color:#0F7B3F;">✅ 조치 확인됨 (${esc(patrolFmtTs(r.ackAt))})</div>` : ''}
+      <div class="field" style="margin-top:12px;"><label>차수 변경 <span style="font-weight:400;font-size:12px;color:var(--ink-soft);">(평소에는 자동 계산 — 오입력 정정용)</span></label>
         <select id="pdStage">${[1,2,3].map(n=>`<option value="${n}" ${(r.stage||1)===n?'selected':''}>${esc(patrolStageLabel(n))}</option>`).join('')}</select></div>
     </div>
     <div class="modal-foot">
       ${isAdmin?'<button class="btn" id="pdDel" style="margin-right:auto;color:#B42318;">삭제</button>':''}
       <button class="btn" id="pdPerson">이 사람 이력</button>
       ${canResume?'<button class="btn btn-primary" id="pdResume">이어서 입력</button>':''}
+      ${((r.status==='signed'||r.status==='refused') && (r.stage||1)>=2 && !r.ack) ? '<button class="btn btn-primary" id="pdAck">조치 확인</button>' : ''}
       <button class="btn btn-primary" id="pdSaveStage">차수 저장</button>
     </div>`);
   document.getElementById('pdPerson').addEventListener('click', ()=>{ closeModal(); patrolPersonModal(patrolPersonKey(r), r.name); });
   document.getElementById('pdSaveStage').addEventListener('click', async ()=>{ const n = +document.getElementById('pdStage').value; await DataStore.update(PATHS.patrol, id, { stage:n, stageManual:true }); toast('저장했습니다'); closeModal(); renderPatrol(); });
+  const ak = document.getElementById('pdAck'); if(ak) ak.addEventListener('click', async ()=>{ await DataStore.update(PATHS.patrol, id, { ack:true, ackAt:Date.now() }); toast('조치 확인했습니다'); closeModal(); renderPatrol(); renderNav(); });
   const rs = document.getElementById('pdResume'); if(rs) rs.addEventListener('click', ()=>{ closeModal(); patrolOpenForm(id); });
   const del = document.getElementById('pdDel'); if(del) del.addEventListener('click', async ()=>{
     if(!confirm('이 기록을 삭제할까요? (휴지통으로 이동합니다)')) return;
@@ -14031,6 +14067,7 @@ function boot(){
     ensurePathsSubscribed([PATHS.tbm, PATHS.tbmHeadcount, PATHS.tbmFinalize, PATHS.tbmSettings]);
     tbmScheduleLoginPopup();
   }
+  if(State.mode==='admin' || isSafetyDept()){ ensurePathsSubscribed([PATHS.patrol]); }
 
   // 전체관리자는 모든 메뉴의 새 항목(NEW) 표시가 항상 실시간이어야 하므로, 전체 경로를 바로 구독한다.
   // 부서관리자·일반사용자는 대시보드가 이미 구독한 경로(작업허가 포함)만 실시간이고,
