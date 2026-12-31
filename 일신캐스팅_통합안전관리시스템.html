@@ -1870,6 +1870,9 @@ const TRANSLATIONS = {
 
   tbm_night_closed:{ko:'야간 TBM 서명이 마감되었습니다. {time}부터 주간 TBM 서명이 가능합니다.',en:'Night-shift TBM signing is closed. Day-shift TBM opens at {time}.',th:'การลงชื่อ TBM กะดึกปิดแล้ว ลงชื่อ TBM กะเช้าได้ตั้งแต่ {time}',id:'Tanda tangan TBM shift malam sudah ditutup. TBM shift siang dibuka mulai {time}.',mn:'Шөнийн ээлжийн TBM хаагдсан. Өдрийн ээлжийн TBM {time} цагаас эхэлнэ.'},
   tbm_next_night_hint:{ko:'야간 TBM은 {time}부터 서명할 수 있습니다.',en:'Night-shift TBM opens at {time}.',th:'TBM กะดึกลงชื่อได้ตั้งแต่ {time}',id:'TBM shift malam dibuka mulai {time}.',mn:'Шөнийн ээлжийн TBM {time} цагаас эхэлнэ.'},
+  tbm_pick_title:{ko:'내 공정을 선택하세요',en:'Select your process',th:'เลือกกระบวนการของคุณ',id:'Pilih proses Anda',mn:'Өөрийн процессоо сонгоно уу'},
+  tbm_pick_sub:{ko:'한 번 선택하면 이 기기에 저장되어 다음부터 자동으로 선택됩니다.',en:'Your choice is saved on this device and selected automatically next time.',th:'ระบบจะจำค่าที่เลือกไว้ในอุปกรณ์นี้และเลือกให้อัตโนมัติในครั้งถัดไป',id:'Pilihan disimpan di perangkat ini dan dipilih otomatis lain kali.',mn:'Сонголт энэ төхөөрөмжид хадгалагдаж дараагийн удаа автоматаар сонгогдоно.'},
+  tbm_change:{ko:'변경',en:'Change',th:'เปลี่ยน',id:'Ubah',mn:'Солих'},
   tbm_shift_label:{ko:'근무조',en:'Shift',th:'กะ',id:'Shift',mn:'Ээлж'},
   tbm_shift_day:{ko:'주간',en:'Day',th:'กะเช้า',id:'Siang',mn:'Өдрийн ээлж'},
   tbm_shift_night:{ko:'야간',en:'Night',th:'กะดึก',id:'Malam',mn:'Шөнийн ээлж'},
@@ -9422,8 +9425,22 @@ function tbmThisWeekStart(){
   d.setHours(0,0,0,0);
   return d;
 }
-function tbmCommentsFor(process){
-  return objToArr(DataStore.get(PATHS.tbmComments)).filter(c=>c.process===process).sort((a,b)=> (b.createdAt||0)-(a.createdAt||0));
+// 전달사항은 공정이 아니라 부서 공통 — 글의 부서는 작성한 공정의 소속 부서(기존 글도 공정으로 계산)
+function tbmProcDept(proc){
+  for(const [d,ps] of Object.entries(TBM_DEPT_PROCS)){ if(ps.includes(proc)) return d; }
+  return '생산부';
+}
+function tbmCommentsForDept(dept){
+  return objToArr(DataStore.get(PATHS.tbmComments)).filter(c=> (c.dept || tbmProcDept(c.process)) === dept).sort((a,b)=> (b.createdAt||0)-(a.createdAt||0));
+}
+function tbmCommentsFor(process){ return tbmCommentsForDept(tbmProcDept(process)); }
+function tbmCommentDeptView(proc){
+  if(State.mode==='dept' && State.dept && !isSafetyDept()) return State.dept;
+  return State.tbmCommentDept || (proc ? tbmProcDept(proc) : '생산부');
+}
+// 이 기기에 저장된 내 공정
+function tbmSavedProc(){
+  try{ const v = localStorage.getItem('tbm_my_proc')||''; return PROCESS_OPTIONS.includes(v) ? v : ''; }catch(e){ return ''; }
 }
 
 setInterval(()=>{
@@ -9622,7 +9639,22 @@ function tbmMainTabHtml({ preview }){
   const procList = (isManager && !preview) ? tbmVisibleProcs() : PROCESS_OPTIONS;
   let selectedProcess = State.tbmProcess || '';
   if(selectedProcess && !procList.includes(selectedProcess)) selectedProcess = '';
+  if(!preview && !selectedProcess && !State.tbmPicking){
+    const sv = tbmSavedProc();
+    if(sv && procList.includes(sv)){ selectedProcess = sv; State.tbmProcess = sv; }
+  }
   const testMode = isAdmin && State.tbmTestMode;
+  if(!preview && (!selectedProcess || State.tbmPicking)){
+    return `
+      <div class="card" style="padding:14px;">
+        <div style="font-weight:800;font-size:17px;margin-bottom:4px;">${t('tbm_pick_title')}</div>
+        <p class="hint" style="margin:0 0 12px;">${t('tbm_pick_sub')}</p>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+          ${procList.map(pr=>`<button class="btn ${pr===selectedProcess?'btn-primary':''}" data-tbmpick="${esc(pr)}" style="padding:14px 6px;font-size:15px;font-weight:700;justify-content:center;">${esc(pr)}</button>`).join('')}
+        </div>
+        ${(State.tbmPicking && selectedProcess) ? `<button class="btn" id="tbmPickCancel" style="margin-top:10px;width:100%;justify-content:center;">${t('btn_cancel')}</button>` : ''}
+      </div>`;
+  }
   const selectedShift = tbmCurrentShift();
   const deadline = tbmDeadline(selectedShift);
   const closed = !testMode && tbmShiftStatus(selectedShift)!=='open';
@@ -9659,10 +9691,10 @@ function tbmMainTabHtml({ preview }){
       <div class="tbm-form-header">
         <div class="tbm-form-cell">
           <span class="tbm-form-label">${t('th_process')}</span>
-          <select id="tbmProcessSelect" ${preview?'disabled':''}>
+          ${preview ? `<select id="tbmProcessSelect" disabled>
             <option value="">${t('opt_select_please')}</option>
             ${procList.map(p=>`<option value="${p}" ${selectedProcess===p?'selected':''}>${esc(p)}</option>`).join('')}
-          </select>
+          </select>` : `<b style="font-size:15px;">${esc(selectedProcess)}</b><button class="btn btn-sm" id="tbmChangeProc" style="margin-left:6px;">${t('tbm_change')}</button>`}
         </div>
         <div class="tbm-form-cell">
           <span class="tbm-form-label">${t('tbm_shift_label')}</span>
@@ -9722,6 +9754,7 @@ function tbmMainTabHtml({ preview }){
             ${t('tbm_cap_full')} (${records.length}/${headcount}${t('unit_person')})
           </div>
         ` : `
+          <div style="text-align:center;font-weight:800;font-size:16px;margin-bottom:8px;">${esc(selectedProcess)} · ${t('tbm_shift_'+(selectedShift==='주간'?'day':'night'))}</div>
           <div class="field"><label>${t('lbl_name')} *</label><input type="text" id="tbmNameInput" placeholder="${t('tbm_name_placeholder')}"></div>
           <button class="btn btn-primary" id="tbmSignBtn" style="width:100%;">${icon('users',15)} ${t('tbm_sign_btn')}</button>
         `}
@@ -9730,22 +9763,17 @@ function tbmMainTabHtml({ preview }){
 
     <div class="card" style="padding:12px 14px;">
       <div style="font-weight:700;font-size:14px;margin-bottom:10px;">📌 ${t('tbm_comments_title')}</div>
+      ${(!preview && (State.mode==='admin' || isSafetyDept())) ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${['생산부','품질관리부','관리부','안전환경부'].map(d=>`<button class="btn btn-sm ${tbmCommentDeptView(selectedProcess)===d?'btn-primary':''}" data-tbmcdept="${d}">${d}</button>`).join('')}</div>` : ''}
       ${!preview ? `
       <div style="margin-bottom:10px;">
-        <div class="field"><label>${t('th_process')}</label>
-          <select id="tbmCommentProcess">
-            <option value="">${t('opt_select_please')}</option>
-            ${PROCESS_OPTIONS.map(p=>`<option value="${p}" ${selectedProcess===p?'selected':''}>${esc(p)}</option>`).join('')}
-          </select>
-        </div>
-        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <input type="text" id="tbmCommentName" placeholder="이름 *" style="width:110px;">
           <input type="text" id="tbmCommentText" placeholder="${t('tbm_comments_placeholder')}" style="flex:1;min-width:160px;">
           <button class="btn btn-sm btn-primary" id="tbmCommentAddBtn">${t('tbm_comments_add_btn')}</button>
         </div>
       </div>` : ''}
-      ${!selectedProcess ? `<p class="hint">${t('tbm_comments_select_process_hint')}</p>` : (()=>{
-        const comments = tbmCommentsFor(selectedProcess);
+      ${(()=>{
+        const comments = tbmCommentsForDept(tbmCommentDeptView(selectedProcess));
         const editingId = State.tbmEditingCommentId || null;
         return comments.length ? comments.map(c=> editingId===c.id ? `
           <div style="padding:8px 0;border-bottom:1px solid var(--line);">
@@ -9759,6 +9787,7 @@ function tbmMainTabHtml({ preview }){
           <div style="display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);">
             <div>
               <span style="font-weight:700;font-size:12.5px;">${esc(c.authorName||'-')}</span>
+              ${c.process ? `<span class="badge" style="margin-left:6px;">${esc(c.process)}</span>` : ''}
               <span style="font-size:11px;color:var(--ink-faint);margin-left:6px;">${fmtDateTime(c.createdAt)}</span>
               <div style="font-size:13px;margin-top:2px;white-space:pre-wrap;">${esc(c.text)}</div>
             </div>
@@ -9839,8 +9868,17 @@ function tbmOpenFinalizeModal(process, shift, existing, dateStr){
 }
 
 function bindTbmMainTabEvents(){
-  const selP = document.getElementById('tbmProcessSelect');
-  if(selP){ selP.addEventListener('change', (e)=>{ State.tbmProcess = e.target.value; renderTbm(); }); }
+  document.querySelectorAll('[data-tbmpick]').forEach(b=> b.addEventListener('click', ()=>{
+    const v = b.dataset.tbmpick;
+    State.tbmProcess = v; State.tbmPicking = false;
+    try{ localStorage.setItem('tbm_my_proc', v); }catch(e){}
+    renderTbm();
+  }));
+  const pickCancel = document.getElementById('tbmPickCancel');
+  if(pickCancel) pickCancel.addEventListener('click', ()=>{ State.tbmPicking = false; renderTbm(); });
+  const chg = document.getElementById('tbmChangeProc');
+  if(chg) chg.addEventListener('click', ()=>{ State.tbmPicking = true; renderTbm(); });
+  document.querySelectorAll('[data-tbmcdept]').forEach(b=> b.addEventListener('click', ()=>{ State.tbmCommentDept = b.dataset.tbmcdept; renderTbm(); }));
   const selS = document.getElementById('tbmShiftSelect');
   if(selS){ selS.addEventListener('change', (e)=>{ State.tbmShift = e.target.value; renderTbm(); }); }
   State._tbmSig = tbmCurrentShift()+(State.tbmTestMode?'T':tbmShiftStatus(tbmCurrentShift()));
@@ -9889,13 +9927,12 @@ function bindTbmMainTabEvents(){
   const commentBtn = document.getElementById('tbmCommentAddBtn');
   if(commentBtn){
     commentBtn.addEventListener('click', async ()=>{
-      const process = document.getElementById('tbmCommentProcess').value;
+      const process = State.tbmProcess || tbmSavedProc();
       const authorName = document.getElementById('tbmCommentName').value.trim();
       const text = document.getElementById('tbmCommentText').value.trim();
       if(!process || !authorName || !text){ toast(t('toast_fill_required')); return; }
       try{
-        await DataStore.push(PATHS.tbmComments, { process, text, authorName, createdAt: Date.now() });
-        State.tbmProcess = process;
+        await DataStore.push(PATHS.tbmComments, { process, dept: tbmCommentDeptView(process), text, authorName, createdAt: Date.now() });
         renderTbm();
       }catch(e){ /* DataStore가 실패 메시지를 이미 보여줌 */ }
     });
